@@ -39,6 +39,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
 
   final List<ServiceJourneyDetails> _journeyDetails = [];
   final Map<String, ServiceJourney> _journeyDetailById = {};
+  final Map<String, DetailsRef> _detailsRefsById = {};
   final Map<String, String> _nextJourneyId = {};
   final List<String> _journeyIds = [];
   final List<TrainPositionRef> _trains = [];
@@ -357,10 +358,10 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
     _updateTrainPosition(initialTrainPosition);
   }
 
-  Future<void> _updateJourneyDetails(
-      StreamController streamController, Departure departure, Wrapper<ServiceJourneyDetails> journeyDetails) async {
+  Future<void> _updateJourneyDetails(StreamController streamController, DetailsRef detailsReference,
+      ServiceJourney serviceJourney, Wrapper<ServiceJourneyDetails> journeyDetails) async {
     try {
-      var response = await getJourneyDetails(DepartureDetailsRef.fromDeparture(departure));
+      var response = await getJourneyDetails(detailsReference, serviceJourney);
       journeyDetails.element = response.serviceJourneyDetails;
       if (!streamController.isClosed) streamController.add(response);
     } catch (error) {
@@ -419,6 +420,14 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                       Expanded(child: highlightFirstPart(serviceJourney.direction, overflow: TextOverflow.fade))
                     ],
                   ),
+                  actions: [
+                    IconButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          _showJourneyDetailSheet(_detailsRefsById[vehicle.journeyId]!, serviceJourney);
+                        },
+                        icon: Icon(Icons.route))
+                  ],
                   automaticallyImplyLeading: false),
               SafeArea(
                 child: Padding(
@@ -516,6 +525,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
       var serviceJourney = journeyDetails.serviceJourneys[i];
 
       _journeyDetailById[serviceJourney.gid] = serviceJourney;
+      _detailsRefsById[serviceJourney.gid] = journeyDetails.detailsReference;
 
       var nextServiceJourney = journeyDetails.serviceJourneys.tryElementAt(i + 1);
       if (nextServiceJourney != null) _nextJourneyId[serviceJourney.gid] = nextServiceJourney.gid;
@@ -547,10 +557,9 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
     return fromPoints(points.followedBy(extraPoints ?? []));
   }
 
-  Future<void> _getJourneyDetailAndAdd(DepartureDetailsRef ref,
+  Future<void> _getJourneyDetailAndAdd(DetailsRef ref,
       {JourneyPart? journeyPart, bool focus = false, String? fromStopPointGid}) async {
-    var journeyDetails = await getJourneyDetailExtra(ref);
-    if (journeyDetails == null) return;
+    var journeyDetails = await _getJourneyDetail(ref);
     if (fromStopPointGid != null) journeyPart = JourneyPart.fromStopPointGid(fromStopPointGid, journeyDetails);
     _addJourneyDetail(journeyDetails, journeyPart, focus);
   }
@@ -913,10 +922,13 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                               sliver: departureBoardList(departureBoardWithTs.data!, bgColor,
                                   tsStream: trafficSituationSubject.stream, onTap: (context, departure) {
                                 Navigator.pop(context);
-                                _showJourneyDetailSheet(departure);
+                                _showJourneyDetailSheet(
+                                    DepartureDetailsRef.fromDeparture(departure), departure.serviceJourney);
                               }, onLongPress: (context, departure) {
                                 Navigator.pop(context);
-                                _showDepartureOnMap(departure, null);
+                                _showDepartureOnMap(
+                                    DepartureDetailsRef.fromDeparture(departure), departure.serviceJourney, null,
+                                    fromStopPointGid: departure.stopPoint.gid);
                               }),
                               bottom: false,
                             ),
@@ -936,10 +948,10 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
         tsSubject: tsSubject, ignoreError: refresh, addOnlyOnce: refresh);
   }
 
-  void _showJourneyDetailSheet(Departure departure) {
+  void _showJourneyDetailSheet(DetailsRef detailsReference, ServiceJourney serviceJourney) {
     final StreamController<ServiceJourneyDetailsWithTrafficSituations> streamController = StreamController();
     Wrapper<ServiceJourneyDetails> journeyDetails = Wrapper(null);
-    _updateJourneyDetails(streamController, departure, journeyDetails);
+    _updateJourneyDetails(streamController, detailsReference, serviceJourney, journeyDetails);
 
     var ctx = widget._mapJourneys.isEmpty ? Scaffold.of(context).context : context;
 
@@ -959,9 +971,11 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                     var appBar = SliverAppBar(
                         title: Row(
                           children: [
-                            lineIconFromLine(departure.serviceJourney.line, bgColor, context, shortTrainName: false),
+                            lineIconFromLine(serviceJourney.line, bgColor, context),
                             const SizedBox(width: 12),
-                            Expanded(child: highlightFirstPart(departure.getDirection(), overflow: TextOverflow.fade))
+                            Expanded(
+                                child: highlightFirstPart(getDirection(serviceJourney, journeyDetailsWithTs),
+                                    overflow: TextOverflow.fade))
                           ],
                         ),
                         pinned: true,
@@ -970,7 +984,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                           IconButton(
                               onPressed: () async {
                                 Navigator.pop(context);
-                                _showDepartureOnMap(departure, journeyDetails.element, showAllStops: true);
+                                _showDepartureOnMap(detailsReference, serviceJourney, journeyDetails.element);
                               },
                               icon: const Icon(Icons.map))
                         ]);
@@ -980,7 +994,9 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                         SliverFillRemaining(
                             child: journeyDetailsWithTs.connectionState == ConnectionState.waiting
                                 ? loadingPage()
-                                : ErrorPage(() => _updateJourneyDetails(streamController, departure, journeyDetails),
+                                : ErrorPage(
+                                    () => _updateJourneyDetails(
+                                        streamController, detailsReference, serviceJourney, journeyDetails),
                                     error: journeyDetailsWithTs.error))
                       ]);
                     }
@@ -998,10 +1014,10 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
                                 stop.stopPoint.position,
                                 dateTime: stop.improvedArrivalTimeEstimation);
                           }, onLongPress: (context, stop) {
-                            _showDepartureOnMap(departure, journeyDetailsWithTs.data!.serviceJourneyDetails,
-                                showAllStops: true);
                             _mapController.animateCamera(
                                 CameraUpdate.newCameraPosition(CameraPosition(target: stop.position, zoom: 16)));
+                            _showDepartureOnMap(
+                                detailsReference, serviceJourney, journeyDetailsWithTs.data!.serviceJourneyDetails);
                             Navigator.pop(context);
                           }),
                           bottom: false),
@@ -1016,15 +1032,17 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showDepartureOnMap(Departure departure, ServiceJourneyDetails? serviceJourneyDetails,
-      {bool showAllStops = false}) async {
-    if (_journeyDetailById.containsKey(departure.serviceJourney.gid)) return;
+  Future<void> _showDepartureOnMap(
+      DetailsRef detailsReference, ServiceJourney serviceJourney, ServiceJourneyDetails? serviceJourneyDetails,
+      {String? fromStopPointGid}) async {
+    if (_journeyDetailById.containsKey(serviceJourney.gid)) return;
     if (serviceJourneyDetails != null) {
-      _addJourneyDetail(serviceJourneyDetails,
-          showAllStops ? null : JourneyPart.fromStopPointGid(departure.stopPoint.gid, serviceJourneyDetails), false);
+      _addJourneyDetail(
+          serviceJourneyDetails,
+          fromStopPointGid != null ? JourneyPart.fromStopPointGid(fromStopPointGid, serviceJourneyDetails) : null,
+          false);
     } else {
-      await _getJourneyDetailAndAdd(DepartureDetailsRef.fromDeparture(departure),
-          fromStopPointGid: showAllStops ? null : departure.stopPoint.gid);
+      await _getJourneyDetailAndAdd(detailsReference, fromStopPointGid: fromStopPointGid);
     }
     _refreshTrainPositionStream();
   }
@@ -1048,6 +1066,9 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
         .animateCamera(CameraUpdate.newCameraPosition(CameraPosition(target: location.position, zoom: 14)));
   }
 }
+
+Future<ServiceJourneyDetails> _getJourneyDetail(DetailsRef ref) => PlaneraResa.details(
+        ref, {DepartureDetailsIncludeType.serviceJourneyCalls, DepartureDetailsIncludeType.serviceJourneyCoordinates});
 
 class MapJourney {
   ServiceJourneyDetails? serviceJourneyDetails;
@@ -1075,7 +1096,7 @@ class MapJourney {
       this.focusTrainNumber,
       this.focus = false}) {
     if (journeyDetailsRef != null) {
-      futureServiceJourneyDetails = getJourneyDetailExtra(journeyDetailsRef);
+      futureServiceJourneyDetails = _getJourneyDetail(journeyDetailsRef);
     }
     if (journeyDetailsReference != null) {
       futureMapJourneys = PlaneraResa.journeyDetails(journeyDetailsReference, {

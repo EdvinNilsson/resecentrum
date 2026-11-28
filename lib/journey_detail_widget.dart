@@ -16,15 +16,16 @@ import 'utils.dart';
 
 class JourneyDetailsWidget extends StatefulWidget {
   final DetailsRef detailsReference;
+  final ServiceJourney serviceJourney;
 
-  const JourneyDetailsWidget(this.detailsReference, {super.key});
+  const JourneyDetailsWidget(this.detailsReference, this.serviceJourney, {super.key});
 
   @override
   State<JourneyDetailsWidget> createState() => _JourneyDetailsWidgetState();
 }
 
 class _JourneyDetailsWidgetState extends State<JourneyDetailsWidget> {
-  ServiceJourney get serviceJourney => widget.detailsReference.serviceJourney;
+  ServiceJourney get serviceJourney => widget.serviceJourney;
 
   ServiceJourneyDetails? _serviceJourneyDetails;
 
@@ -114,7 +115,7 @@ class _JourneyDetailsWidgetState extends State<JourneyDetailsWidget> {
 
   Future<void> _updateJourneyDetails() async {
     try {
-      var response = await getJourneyDetails(widget.detailsReference);
+      var response = await getJourneyDetails(widget.detailsReference, widget.serviceJourney);
       _serviceJourneyDetails = response.serviceJourneyDetails;
       if (!_streamController.isClosed) _streamController.add(response);
     } catch (error, stackTrace) {
@@ -137,11 +138,23 @@ bool _isAffectingThisJourney(TrafficSituation ts, Iterable<ServiceJourney> servi
   return ts.affectedJourneys.isEmpty || ts.affectedJourneys.any((j) => gids.contains(j.gid));
 }
 
-Future<ServiceJourneyDetailsWithTrafficSituations> getJourneyDetails(DetailsRef detailsReference) async {
+String getDirection(ServiceJourney serviceJourney, AsyncSnapshot<ServiceJourneyDetailsWithTrafficSituations> snapshot) {
+  var direction = serviceJourney.direction;
+  var serviceJourneyDetails = snapshot.data?.serviceJourneyDetails;
+  if (serviceJourneyDetails != null && (serviceJourney.isTrain || serviceJourney.origin != null)) {
+    direction =
+        serviceJourneyDetails.serviceJourneys
+            .firstWhere((journey) => journey.gid == serviceJourney.gid)
+            .direction;
+    if (snapshot.data!.deviation.isNotEmpty) direction += ', ${snapshot.data!.deviation.join(', ')}';
+  }
+  return direction;
+}
+
+Future<ServiceJourneyDetailsWithTrafficSituations> getJourneyDetails(
+    DetailsRef detailsReference, ServiceJourney serviceJourney) async {
   var response = PlaneraResa.details(detailsReference,
       {DepartureDetailsIncludeType.serviceJourneyCalls, DepartureDetailsIncludeType.serviceJourneyCoordinates});
-
-  var serviceJourney = detailsReference.serviceJourney;
 
   var journeyTsReq = TrafficSituations.getTrafficSituationsForJourney(serviceJourney.gid).suppress();
   var lineTs = TrafficSituations.getTrafficSituationsForLine(lineIdFromJourneyId(serviceJourney.gid)).suppress();

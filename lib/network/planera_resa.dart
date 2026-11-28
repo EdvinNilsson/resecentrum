@@ -173,7 +173,7 @@ class PlaneraResa {
     var params = <String, dynamic>{'includes': includes.map((i) => i.name).toList(growable: false)};
 
     return await callApi('/journeys/$detailsReference/details', params, (result) {
-      return JourneyDetails.fromJson(result.data);
+      return JourneyDetails.fromJson(result.data, detailsReference);
     });
   }
 
@@ -245,10 +245,10 @@ class PlaneraResa {
     return switch (ref) {
       DepartureDetailsRef ref =>
         await callApi('/stop-areas/${ref.stopAreaGid}/departures/${ref.detailsReference}/details', params, (result) {
-          return ServiceJourneyDetails.fromJson(result.data);
+          return ServiceJourneyDetails.fromJson(result.data, ref);
         }),
       TripLegDetailsRef ref => await callApi('/journeys/${ref.detailsReference}/details', params, (result) {
-          return ServiceJourneyDetails.fromJson(result.data['tripLegs'][ref.tripLegIndex]);
+          return ServiceJourneyDetails.fromJson(result.data['tripLegs'][ref.tripLegIndex], ref);
         }),
     };
   }
@@ -389,20 +389,17 @@ void checkError(Response<dynamic> response) {
 }
 
 sealed class DetailsRef {
-  late final ServiceJourney serviceJourney;
+  DetailsRef();
 }
 
 class DepartureDetailsRef extends DetailsRef {
   late final String detailsReference;
   late final String stopAreaGid;
 
-  DepartureDetailsRef(this.detailsReference, ServiceJourney serviceJourney, this.stopAreaGid) {
-    this.serviceJourney = serviceJourney;
-  }
+  DepartureDetailsRef(this.detailsReference, this.stopAreaGid, int? trainNumber);
 
   DepartureDetailsRef.fromDeparture(Departure departure) {
     detailsReference = departure.detailsReference;
-    serviceJourney = departure.serviceJourney;
     stopAreaGid = stopAreaFromStopPoint(departure.stopPoint.gid);
   }
 }
@@ -411,10 +408,15 @@ class TripLegDetailsRef extends DetailsRef {
   late final String detailsReference;
   late final int tripLegIndex;
 
-  TripLegDetailsRef(Journey journey, ServiceJourney serviceJourney, this.tripLegIndex) {
+  TripLegDetailsRef(Journey journey, this.tripLegIndex) {
     detailsReference = journey.detailsReference;
-    this.serviceJourney = serviceJourney;
   }
+
+  TripLegDetailsRef.fromTripLegDetails(TripLegDetails leg, this.detailsReference) {
+    tripLegIndex = leg.journeyLegIndex;
+  }
+
+  TripLegDetailsRef.fromDetailsReference(this.detailsReference, this.tripLegIndex);
 }
 
 class Pagination {
@@ -581,6 +583,7 @@ class Occupancy {
 }
 
 class ServiceJourneyDetails {
+  final DetailsRef detailsReference;
   late List<ServiceJourney> serviceJourneys;
   late Occupancy? occupancy;
 
@@ -597,19 +600,20 @@ class ServiceJourneyDetails {
     return calls;
   }
 
-  ServiceJourneyDetails.fromJson(Json json) {
+  ServiceJourneyDetails.fromJson(Json json, this.detailsReference) {
     serviceJourneys = List.from(json['serviceJourneys']).map((e) => ServiceJourney.fromJson(e)).toList();
     cleanUpServiceJourneys(serviceJourneys);
     if (json.containsKey('occupancy')) occupancy = Occupancy.fromJson(json['occupancy']);
   }
 
-  ServiceJourneyDetails.fromTripLegDetails(TripLegDetails leg) {
+  ServiceJourneyDetails.fromTripLegDetails(TripLegDetails leg, this.detailsReference) {
     serviceJourneys = leg.serviceJourneys;
     occupancy = leg.occupancy;
   }
 
   static void cleanUpServiceJourneys(List<ServiceJourney> serviceJourneys) {
-    var firstCallsOnServiceJourney = serviceJourneys.first.callsOnServiceJourney!;
+    var firstCallsOnServiceJourney = serviceJourneys.first.callsOnServiceJourney;
+    if (firstCallsOnServiceJourney == null) return;
 
     if (firstCallsOnServiceJourney.first.stopPoint.stopArea?.gid ==
             firstCallsOnServiceJourney.elementAt(1).stopPoint.stopArea?.gid ||
@@ -1130,6 +1134,7 @@ class JourneyDetails {
   TicketSuggestionsResult? ticketSuggestionsResult;
   late List<TariffZone> tariffZones;
   Occupancy? occupancy;
+  String detailsReference;
 
   Iterable<Leg> get allJourneyLegs => [
         destinationLink,
@@ -1138,7 +1143,7 @@ class JourneyDetails {
         arrivalAccessLink
       ].whereType<Leg>();
 
-  JourneyDetails.fromJson(Json json) {
+  JourneyDetails.fromJson(Json json, this.detailsReference) {
     if (json.containsKey('departureAccessLink')) {
       departureAccessLink = DepartureAccessLink.fromJson(json['departureAccessLink']);
     }

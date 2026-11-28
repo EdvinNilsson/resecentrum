@@ -182,7 +182,12 @@ class TripDetailsWidget extends StatelessWidget {
   static List<MapJourney> mapJourneys(JourneyDetails journeyDetails) => journeyDetails.allJourneyLegs
       .map((leg) => switch (leg) {
             TripLegDetails leg => MapJourney(
-                serviceJourneyDetails: ServiceJourneyDetails.fromTripLegDetails(leg),
+                serviceJourneyDetails: ServiceJourneyDetails.fromTripLegDetails(
+                    leg,
+                    TripLegDetailsRef.fromTripLegDetails(
+                      leg,
+                      journeyDetails.detailsReference,
+                    )),
                 journeyPart: JourneyPart(leg.origin.index, leg.destination.index)),
             Link link => MapJourney(link: link),
             TripLeg _ => MapJourney(),
@@ -215,7 +220,8 @@ class TripDetailsWidget extends StatelessWidget {
             TripLeg() => () {
                 var tripLegIndex = journeyDetails.tripLegs.indexWhere((l) => l.journeyLegIndex == leg.journeyLegIndex);
                 Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
-                  return JourneyDetailsWidget(TripLegDetailsRef(journey, leg.serviceJourney, tripLegIndex));
+                  return JourneyDetailsWidget(
+                      TripLegDetailsRef(journey, tripLegIndex), leg.serviceJourney);
                 }));
               }(),
           },

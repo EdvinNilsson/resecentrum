@@ -235,7 +235,8 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
                           tsStream: _trafficSituationSubject.stream, onTap: (context, departure) {
                         _timer?.cancel();
                         Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
-                          return JourneyDetailsWidget(DepartureDetailsRef.fromDeparture(departure));
+                          return JourneyDetailsWidget(
+                              DepartureDetailsRef.fromDeparture(departure), departure.serviceJourney);
                         })).then((_) => _initTimer());
                       }, onLongPress: (context, departure) {
                         Navigator.of(context, rootNavigator: true)

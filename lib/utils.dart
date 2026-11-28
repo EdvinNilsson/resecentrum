@@ -987,25 +987,6 @@ Future<void> setTripLegTrainInfo(Iterable<Journey> journeys) async {
   }
 }
 
-Future<ServiceJourneyDetails?> getJourneyDetailExtra(DetailsRef ref) async {
-  var response = PlaneraResa.details(
-      ref, {DepartureDetailsIncludeType.serviceJourneyCalls, DepartureDetailsIncludeType.serviceJourneyCoordinates});
-
-  var journeyDetails = await response;
-
-  if (ref.serviceJourney.isTrain) {
-    await Trafikverket.getTrainJourney(ref.serviceJourney.line.trainNumber!,
-            journeyDetails.firstCall!.plannedDepartureTime!, journeyDetails.lastCall!.plannedArrivalTime!)
-        .then((trainJourney) {
-      if (trainJourney == null) return;
-      var allStops = journeyDetails.allCalls.toList(growable: false);
-      setTrainInfo(trainJourney, allStops, null, null, null);
-    });
-  }
-
-  return journeyDetails;
-}
-
 void setDepartureState(TrainAnnouncement activity, DepartureStateMixin departure) {
   if (activity.deviation.contains('Invänta tid')) departure.state = DepartureState.unknownTime;
   if (activity.canceled) {
