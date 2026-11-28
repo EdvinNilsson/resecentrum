@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'departure_board_result_widget.dart';
 import 'location_searcher.dart';

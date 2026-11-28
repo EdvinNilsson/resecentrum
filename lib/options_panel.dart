@@ -1,6 +1,6 @@
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce/hive_ce.dart';
 
 import 'extensions.dart';
 import 'location_searcher.dart';

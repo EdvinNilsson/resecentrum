@@ -4,8 +4,8 @@ import 'dart:math';
 import 'package:collection/collection.dart';
 import 'package:diffutil_sliverlist/diffutil_sliverlist.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rxdart/subjects.dart';
 
 import 'extensions.dart';
@@ -680,7 +680,6 @@ Widget departureBoardList(Iterable<Departure> departures, Color bgColor,
         opacity: animation,
         child: SizeTransition(
           sizeFactor: animation,
-          axisAlignment: 0,
           child: child,
         ),
       ),

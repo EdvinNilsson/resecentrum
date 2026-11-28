@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'extensions.dart';
 import 'favorites.dart';
@@ -307,7 +307,7 @@ class _TripHistoryListState extends State<TripHistoryList> {
                 child: TripHistoryWidget(trip, i, () => widget._onTap(trip), () => widget._onLongPress(trip)),
               );
             },
-            onReorder: reorderTripHistory,
+            onReorderItem: reorderTripHistory,
             itemCount: tripHistory.length);
   }
 

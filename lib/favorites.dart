@@ -1,6 +1,6 @@
 import 'package:diacritic/diacritic.dart';
-import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce/hive_ce.dart';
 
 import 'main.dart';
 import 'network/planera_resa.dart';

@@ -1,10 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -67,11 +66,7 @@ class MyApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Resecentrum',
         scrollBehavior: CustomScrollBehavior(androidSdkVersion),
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         supportedLocales: const [
           Locale('sv'),
         ],
@@ -113,6 +108,9 @@ class MyApp extends StatelessWidget {
       cardTheme: CardThemeData(surfaceTintColor: Colors.transparent, color: colorScheme.surface),
       dividerTheme: const DividerThemeData(color: Colors.black12),
       textTheme: const TextTheme(bodyMedium: TextStyle(height: 1.25)),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      }),
     );
   }
 
@@ -134,6 +132,9 @@ class MyApp extends StatelessWidget {
       ),
       dividerTheme: const DividerThemeData(color: Colors.white10),
       textTheme: const TextTheme(bodyMedium: TextStyle(height: 1.25)),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      }),
     );
   }
 

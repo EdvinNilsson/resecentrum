@@ -3,7 +3,7 @@ import 'dart:collection';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_custom_tabs/flutter_custom_tabs_lite.dart';
 import 'package:html/parser.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -61,7 +61,9 @@ class TrafficInformationState extends State<TrafficInformationWidget> {
     _controller.setBackgroundColor(Theme.of(context).canvasColor);
     return Stack(
       children: [
-        SafeArea(child: WebviewRefresher(controller: _controller, onRefresh: _onRefresh)),
+        SafeArea(
+            child:
+                MaterialUiCompatibilityBridge(child: WebviewRefresher(controller: _controller, onRefresh: _onRefresh))),
         if (_isLoading) loadingPage(),
         if (_error != null)
           Container(
