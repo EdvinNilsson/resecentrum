@@ -190,7 +190,7 @@ Future<ServiceJourneyDetailsWithTrafficSituations> getJourneyDetails(
             ts.startTime, ts.endTime, allStops.first.time.startOfDay(), allStops.first.time.startOfNextDay())) ??
         [],
     filteredLineTs?.where((ts) => ts.severity == Severity.high) ?? []
-  ].expand((ts) => ts);
+  ].expand((ts) => ts).sortTs(allStops.first.time);
   Iterable<TS> normalTs = filteredLineTs?.where((ts) => ts.severity != Severity.high).cast() ?? [];
 
   List<Severity?> stopNoteIcons = List.filled(allStops.length, null, growable: false);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
@@ -222,7 +223,7 @@ class PlaneraResa {
     var dateTime = startDateTime ?? DateTime.now();
     var minutesToMidnight = dateTime.startOfNextDay().difference(dateTime).inMinutes;
     if ((timeSpanInMinutes ?? 60) > minutesToMidnight) {
-      timeSpanInMinutes = minutesToMidnight;
+      timeSpanInMinutes = max(0, minutesToMidnight - 1);
     }
 
     if (startDateTime != null) params['startDateTime'] = startDateTime.toRfc3339String();
@@ -783,7 +784,7 @@ class StopArea {
     gid = json['gid'];
     name = json['name'];
     position = LatLng(json['latitude'], json['longitude']);
-    tariffZone1 = TariffZone.fromJson(json['tariffZone1']);
+    if (json.containsKey('tariffZone1')) tariffZone1 = TariffZone.fromJson(json['tariffZone1']);
     if (json.containsKey('tariffZone2')) tariffZone2 = TariffZone.fromJson(json['tariffZone2']);
   }
 }

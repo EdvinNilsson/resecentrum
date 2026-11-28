@@ -728,7 +728,7 @@ Future<LatLng> getPosition(bool requestPermissions) async {
   if (Platform.isAndroid) {
     try {
       var coords = await platform.invokeListMethod<double>('location', {'requestPermissions': requestPermissions});
-      if (coords == null) return Future.error(NoLocationError());
+      if (coords == null) return await Future.error(NoLocationError());
       return LatLng(coords[0], coords[1]);
     } on PlatformException catch (e) {
       if (e.code == 'LOCATION') {

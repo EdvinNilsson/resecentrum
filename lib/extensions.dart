@@ -38,7 +38,7 @@ extension StringExt on String {
 extension StringIterableExt on Iterable<String> {
   String joinNaturally() {
     if (length <= 1) return join();
-    return '${toList(growable: false).getRange(0, length - 1).join(', ')} och $last';
+    return '${take(length - 1).join(', ')} och $last';
   }
 }
 
@@ -107,7 +107,7 @@ extension TrafficInformationExt on Iterable<TrafficSituation> {
       ..sort((a, b) {
         int cmp = b.severity.compareTo(a.severity);
         if (cmp != 0) return cmp;
-        return (dateTime.difference(a.startTime).abs() - dateTime.difference(b.startTime).abs()).inHours;
+        return dateTime.difference(a.startTime).abs().compareTo(dateTime.difference(b.startTime).abs());
       });
     return list;
   }

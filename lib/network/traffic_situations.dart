@@ -55,13 +55,13 @@ class TrafficSituation implements TS {
   late Iterable<TSStop> affectedStopPoints;
 
   TrafficSituation(dynamic data) {
-    startTime = DateTime.parse(data['startTime']);
+    startTime = DateTime.parse(data['startTime']).toLocal();
     affectedLines = forceList(data['affectedLines']).map((l) => TSLine(l));
     title = removeToGoMentions(data['title'])!;
     description = removeToGoMentions(data['description']);
     severity = Severity.fromString(data['severity']);
-    creationTime = DateTime.parse(data['creationTime']);
-    endTime = DateTime.parse(data['endTime']);
+    creationTime = DateTime.parse(data['creationTime']).toLocal();
+    endTime = DateTime.parse(data['endTime']).toLocal();
     affectedJourneys = forceList(data['affectedJourneys']).map((j) => TSJourney(j));
     situationNumber = data['situationNumber'];
     affectedStopPoints = forceList(data['affectedStopPoints']).map((s) => TSStop(s));

@@ -144,6 +144,8 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
             ? math.Point(MediaQuery.of(context).padding.right + 8, MediaQuery.of(context).padding.top + 8)
             : const math.Point(8, 8),
         attributionButtonMargins: const math.Point(-100, -100),
+        androidView: AndroidMapView(composition: AndroidComposition.hybridComposition),
+        tiltGesturesEnabled: false,
       ),
     );
   }
@@ -297,7 +299,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
 
     var initialPosition = await _initialVehiclePosition;
     var initialTrainPosition = await _initialTrainPosition;
-    _initTimer(initialPosition, initialTrainPosition);
+    await _initTimer(initialPosition, initialTrainPosition);
 
     var refStops = widget._mapJourneys
         .map((j) => j.refStopPointGid)
@@ -306,7 +308,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
             .expand((journeyDetails) => journeyDetails.serviceJourneys)
             .expand((serviceJourney) => serviceJourney.callsOnServiceJourney!)
             .firstWhere((stop) => stop.stopPoint.gid == stopAreaGid))
-        .map((s) => s.position);
+        .map((s) => s.stopPoint.position);
 
     var vehiclePos = _vehicles.values.map((v) => v.vehiclePosition.position);
 
@@ -352,10 +354,10 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
     await Future.wait(futures);
   }
 
-  void _initTimer([Iterable<VehiclePosition>? initialPosition, TrainPositions? initialTrainPosition]) {
+  Future<void> _initTimer([Iterable<VehiclePosition>? initialPosition, TrainPositions? initialTrainPosition]) async {
     _timer = Timer.periodic(const Duration(seconds: 1), _updatePosition);
-    _updatePosition(_timer!, initialPosition);
-    _updateTrainPosition(initialTrainPosition);
+    await _updatePosition(_timer!, initialPosition);
+    await _updateTrainPosition(initialTrainPosition);
   }
 
   Future<void> _updateJourneyDetails(StreamController streamController, DetailsRef detailsReference,
@@ -548,11 +550,11 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
       var allFocusedStops = _stops.where((stop) => stop.focus).map((stop) => stop.item).followedBy(focusStops);
 
       points = allFocusedStops
-          .map((stop) => stop.position)
+          .map((stop) => stop.stopPoint.position)
           .followedBy(_walks.where((walk) => walk.focus).map((walk) => [walk.item.start, walk.item.end]).flattened);
     } else {
       points = _stops
-          .map((stop) => stop.item.position)
+          .map((stop) => stop.item.stopPoint.position)
           .followedBy(_walks.map((walk) => [walk.item.start, walk.item.end]).flattened);
     }
     return fromPoints(points.followedBy(extraPoints ?? []));
@@ -1048,7 +1050,7 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
     _refreshTrainPositionStream();
   }
 
-  void highlightLocation(Location location) async {
+  Future<void> highlightLocation(Location location) async {
     if (location is StopLocation && location.isStopArea) {
       _showDepartureSheet(highlightFirstPart(location.name), location.gid, location.position,
           extraSliver: SliverSafeArea(

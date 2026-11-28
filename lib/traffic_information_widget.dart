@@ -170,7 +170,7 @@ html {
         background-color: var(--canvas-color) !important;
     }
      
-    a, a:hover, .btn--as-text {
+    a, a:hover, .btn--as-text, .btn.btn-tertiary {
         color: #c2e4ef;
     }
     
