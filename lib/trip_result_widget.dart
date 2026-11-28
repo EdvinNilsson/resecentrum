@@ -176,9 +176,10 @@ class _TripResultWidgetState extends State<TripResultWidget> {
                           List<String> cancellations = <String>[].addIf(
                               cancelled.isNotEmpty,
                               cancelled
-                                      .map((l) => l.serviceJourney.isTrain
-                                          ? '${l.serviceJourney.line.name} ${l.serviceJourney.line.designation}'
-                                          : l.serviceJourney.line.name.uncapitalize())
+                                      .map((leg) => leg.serviceJourney.isTrain
+                                          ? '${leg.serviceJourney.line.name} '
+                                              '${leg.trainNumber ?? leg.serviceJourney.line.designation}'
+                                          : leg.serviceJourney.line.name.uncapitalize())
                                       .joinNaturally()
                                       .capitalize() +
                                   (cancelled.length == 1
@@ -188,16 +189,18 @@ class _TripResultWidgetState extends State<TripResultWidget> {
                               leg.notes.firstWhere((note) => note.text.contains('Färd inställd ')).text.replaceFirst(
                                   'Färd inställd ',
                                   leg.serviceJourney.isTrain
-                                      ? '${leg.serviceJourney.line.name} ${leg.serviceJourney.line.designation}'
+                                      ? '${leg.serviceJourney.line.name} '
+                                          '${leg.trainNumber ?? leg.serviceJourney.line.designation}'
                                           ' är inställt '
                                       : '${leg.serviceJourney.line.name} är inställd ')));
                           cancellations
                               .addIf(
                                   partlyCancelled.isNotEmpty,
                                   partlyCancelled
-                                          .map((l) => l.serviceJourney.isTrain
-                                              ? '${l.serviceJourney.line.name} ${l.serviceJourney.line.designation}'
-                                              : l.serviceJourney.line.name.uncapitalize())
+                                          .map((leg) => leg.serviceJourney.isTrain
+                                              ? '${leg.serviceJourney.line.name} '
+                                                  '${leg.trainNumber ?? leg.serviceJourney.line.designation}'
+                                              : leg.serviceJourney.line.name.uncapitalize())
                                           .joinNaturally()
                                           .capitalize() +
                                       (partlyCancelled.length == 1
@@ -208,15 +211,15 @@ class _TripResultWidgetState extends State<TripResultWidget> {
                               .addIf(
                                   replacementBus.isNotEmpty,
                                   replacementBus
-                                          .map((l) =>
-                                              '${l.serviceJourney.line.name} ${l.serviceJourney.line.designation}')
+                                          .map((leg) => '${leg.serviceJourney.line.name} '
+                                              '${leg.trainNumber ?? leg.serviceJourney.line.designation}')
                                           .joinNaturally() +
                                       (replacementBus.length > 1 ? ' är ersatta med buss' : ' är ersatt med buss'))
                               .addIf(
                                   partlyReplacementBus.isNotEmpty,
                                   partlyReplacementBus
-                                          .map((l) =>
-                                              '${l.serviceJourney.line.name} ${l.serviceJourney.line.designation}')
+                                          .map((leg) => '${leg.serviceJourney.line.name} '
+                                              '${leg.trainNumber ?? leg.serviceJourney.line.designation}')
                                           .joinNaturally() +
                                       (partlyReplacementBus.length > 1
                                           ? ' är delvis ersatta med buss'
@@ -236,7 +239,7 @@ class _TripResultWidgetState extends State<TripResultWidget> {
                                 onLongPress: () {
                                   Navigator.of(context, rootNavigator: true)
                                       .push<MapWidget>(MaterialPageRoute(builder: (context) {
-                                    return MapWidget([MapJourney(journeyDetailsReference: journey.detailsReference)]);
+                                    return MapWidget([MapJourney(journey: journey)]);
                                   }));
                                 },
                                 child: Padding(

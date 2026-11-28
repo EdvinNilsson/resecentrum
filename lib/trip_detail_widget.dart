@@ -80,7 +80,7 @@ class TripDetailsWidget extends StatelessWidget {
       if (leg is TripLeg && before is TripLeg) {
         void openMap() {
           Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
-            return MapWidget(mapJourneys(journeyDetails), focusStopPoints: [leg.origin.stopPoint.gid]);
+            return MapWidget(mapJourneys(journeyDetails, journey), focusStopPoints: [leg.origin.stopPoint.gid]);
           }));
         }
 
@@ -128,8 +128,8 @@ class TripDetailsWidget extends StatelessWidget {
                         Navigator.of(context, rootNavigator: true)
                             .push<MapWidget>(MaterialPageRoute(builder: (context) {
                           return MapWidget(snapshot.hasData
-                              ? mapJourneys(snapshot.data!)
-                              : [MapJourney(journeyDetailsReference: journey.detailsReference)]);
+                              ? mapJourneys(snapshot.data!, journey)
+                              : [MapJourney(journey: journey)]);
                         }));
                       },
                       icon: const Icon(Icons.map));
@@ -179,15 +179,20 @@ class TripDetailsWidget extends StatelessWidget {
         ));
   }
 
-  static List<MapJourney> mapJourneys(JourneyDetails journeyDetails) => journeyDetails.allJourneyLegs
+  static List<MapJourney> mapJourneys(JourneyDetails journeyDetails, Journey journey) => journeyDetails.allJourneyLegs
       .map((leg) => switch (leg) {
             TripLegDetails leg => MapJourney(
                 serviceJourneyDetails: ServiceJourneyDetails.fromTripLegDetails(
                     leg,
                     TripLegDetailsRef.fromTripLegDetails(
-                      leg,
-                      journeyDetails.detailsReference,
-                    )),
+                        leg,
+                        journeyDetails.detailsReference,
+                        journey.tripLegs
+                            .firstWhereOrNull((link) =>
+                                link.trainNumber != null &&
+                                leg.serviceJourneys.any((jny) => jny.gid == link.serviceJourney.gid))
+                            ?.trainNumber))
+                  ..addTrainInfo(),
                 journeyPart: JourneyPart(leg.origin.index, leg.destination.index)),
             Link link => MapJourney(link: link),
             TripLeg _ => MapJourney(),
@@ -206,7 +211,7 @@ class TripDetailsWidget extends StatelessWidget {
       JourneyDetails journeyDetails) {
     void openLinkOnMap() {
       Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
-        var journeys = mapJourneys(journeyDetails);
+        var journeys = mapJourneys(journeyDetails, journey);
         journeys[i].focus = true;
         return MapWidget(journeys);
       }));
@@ -221,14 +226,14 @@ class TripDetailsWidget extends StatelessWidget {
                 var tripLegIndex = journeyDetails.tripLegs.indexWhere((l) => l.journeyLegIndex == leg.journeyLegIndex);
                 Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
                   return JourneyDetailsWidget(
-                      TripLegDetailsRef(journey, tripLegIndex), leg.serviceJourney);
+                      TripLegDetailsRef(journey, tripLegIndex, leg.trainNumber), leg.serviceJourney);
                 }));
               }(),
           },
           onLongPress: () => switch (leg) {
             Link() => openLinkOnMap(),
             TripLeg() => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) {
-                var journeys = mapJourneys(journeyDetails);
+                var journeys = mapJourneys(journeyDetails, journey);
                 journeys[i].focus = true;
                 return MapWidget(journeys);
               })),
@@ -252,8 +257,18 @@ class TripDetailsWidget extends StatelessWidget {
       Row(
         children: [
           const SizedBox(width: 16),
-          lineIconFromLine(line, bgColor, context, shortTrainName: false),
+          lineIconFromLine(line, bgColor, context),
           const SizedBox(width: 16),
+          Icon(switch (line.transportMode) {
+            TransportMode.tram => Icons.tram,
+            TransportMode.ferry => Icons.directions_boat,
+            TransportMode.train => switch (line.transportSubMode) {
+                TransportSubMode.vasttagen => Icons.train,
+                _ => Icons.directions_train,
+              },
+            _ => Icons.directions_bus,
+          }),
+          const SizedBox(width: 8),
           Expanded(
               child: highlightFirstPart(leg.serviceJourney.direction,
                   style: const TextStyle(fontWeight: FontWeight.bold), textScalar: const TextScaler.linear(1.1))),

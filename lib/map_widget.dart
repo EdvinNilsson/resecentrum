@@ -531,7 +531,8 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
       if (nextServiceJourney != null) _nextJourneyId[serviceJourney.gid] = nextServiceJourney.gid;
 
       if (serviceJourney.isTrain) {
-        _trains.add(TrainPositionRef(serviceJourney.gid, serviceJourney.line.trainNumber!));
+        var trainNumber = journeyDetails.detailsReference.trainNumber;
+        if (trainNumber != null) _trains.add(TrainPositionRef(serviceJourney.gid, trainNumber));
       } else {
         _journeyIds.add(serviceJourney.gid);
       }
@@ -1068,7 +1069,8 @@ class MapWidgetState extends State<MapWidget> with WidgetsBindingObserver {
 }
 
 Future<ServiceJourneyDetails> _getJourneyDetail(DetailsRef ref) => PlaneraResa.details(
-        ref, {DepartureDetailsIncludeType.serviceJourneyCalls, DepartureDetailsIncludeType.serviceJourneyCoordinates});
+        ref, {DepartureDetailsIncludeType.serviceJourneyCalls, DepartureDetailsIncludeType.serviceJourneyCoordinates})
+    .then((journeyDetails) async => await journeyDetails.addTrainInfo());
 
 class MapJourney {
   ServiceJourneyDetails? serviceJourneyDetails;
@@ -1087,7 +1089,7 @@ class MapJourney {
 
   MapJourney(
       {DetailsRef? journeyDetailsRef,
-      String? journeyDetailsReference,
+      Journey? journey,
       this.serviceJourneyDetails,
       this.journeyPart,
       this.link,
@@ -1098,12 +1100,12 @@ class MapJourney {
     if (journeyDetailsRef != null) {
       futureServiceJourneyDetails = _getJourneyDetail(journeyDetailsRef);
     }
-    if (journeyDetailsReference != null) {
-      futureMapJourneys = PlaneraResa.journeyDetails(journeyDetailsReference, {
+    if (journey != null) {
+      futureMapJourneys = PlaneraResa.journeyDetails(journey.detailsReference, {
         JourneyDetailsIncludeType.serviceJourneyCalls,
         JourneyDetailsIncludeType.serviceJourneyCoordinates,
         JourneyDetailsIncludeType.links,
-      }).then((journeyDetails) => TripDetailsWidget.mapJourneys(journeyDetails));
+      }).then((journeyDetails) => TripDetailsWidget.mapJourneys(journeyDetails, journey));
     }
   }
 }

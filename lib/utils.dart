@@ -319,7 +319,7 @@ BoxDecoration lineBoxDecoration(Line line, Color bgColor, BuildContext context) 
   );
 }
 
-Widget lineIconFromLine(Line line, Color bgColor, BuildContext context, {bool shortTrainName = true}) {
+Widget lineIconFromLine(Line line, Color bgColor, BuildContext context) {
   return PhysicalModel(
     elevation: 1.5,
     color: line.backgroundColor,
@@ -329,9 +329,7 @@ Widget lineIconFromLine(Line line, Color bgColor, BuildContext context, {bool sh
       constraints: const BoxConstraints(minWidth: 30),
       decoration: lineBoxDecoration(line, bgColor, context),
       child: Text(
-        line.transportMode == TransportMode.train && line.shortName != line.designation
-            ? '${shortTrainName ? line.shortName : line.name} ${line.trainNumber}'
-            : line.shortName,
+        line.shortName,
         style: TextStyle(color: line.foregroundColor, fontWeight: FontWeight.bold),
         textAlign: TextAlign.center,
       ),
@@ -939,45 +937,57 @@ void setTrainInfo(Iterable<TrainAnnouncement> trainJourney, List<Call> stops, Li
 Future<void> setTripLegTrainInfo(Iterable<Journey> journeys) async {
   if (journeys.any((journey) => journey.tripLegs.any((leg) => leg.serviceJourney.isTrain))) {
     var trainLegs = journeys.expand((journey) => journey.tripLegs).where((leg) => leg.serviceJourney.isTrain);
-    var trainActivities = await Trafikverket.getTrainTrips(trainLegs
-        .map((l) => TrainLegRef(l.serviceJourney.line.trainNumber!, l.plannedDepartureTime, l.plannedArrivalTime))
-        .toSet());
+    var trainStations = await TrainStations.get();
+    if (trainStations == null) return;
+    var trainLegRefs = trainLegs.map((l) => TrainLegRef(
+        trainStations.locationSignatureByLocation(l.origin.stopPoint.position),
+        trainStations.locationSignatureByLocation(l.destination.stopPoint.position),
+        l.plannedDepartureTime,
+        l.plannedArrivalTime));
+    var trainActivities = await Trafikverket.getTrainTrips(trainLegRefs.toSet());
+    if (trainActivities == null) return;
 
-    for (TrainAnnouncement activity in trainActivities ?? []) {
-      if (activity.activityType == 'Ankomst') {
-        var legs = trainLegs.where((leg) =>
-            leg.serviceJourney.line.trainNumber! == activity.advertisedTrainIdent &&
-            leg.plannedArrivalTime.isAtSameMomentAs(activity.advertisedTimeAtLocation));
-        for (var leg in legs) {
-          leg.estimatedArrivalTime = activity.estimatedTimeAtLocation ??
-              activity.plannedEstimatedTimeAtLocation ??
-              activity.advertisedTimeAtLocation;
-          leg.destination.stopPoint.plannedPlatform = activity.trackAtLocation;
-          if (activity.timeAtLocation != null) leg.estimatedArrivalTime = null;
-          if (activity.deviation.contains('Spårändrat')) {
-            leg.destination.stopPoint.estimatedPlatform = activity.trackAtLocation;
-          }
-          leg.destination.isCancelled = activity.canceled;
-          setDepartureState(activity, leg.arrState);
-        }
-      } else {
-        var legs = trainLegs.where((leg) =>
-            leg.serviceJourney.line.trainNumber! == activity.advertisedTrainIdent &&
-            leg.plannedDepartureTime.isAtSameMomentAs(activity.advertisedTimeAtLocation));
-        for (var leg in legs) {
-          leg.estimatedDepartureTime = activity.estimatedTimeAtLocation ??
-              activity.plannedEstimatedTimeAtLocation ??
-              activity.advertisedTimeAtLocation;
-          leg.origin.stopPoint.plannedPlatform = activity.trackAtLocation;
-          if (activity.timeAtLocation != null) leg.estimatedDepartureTime = null;
-          if (activity.deviation.contains('Spårändrat')) {
-            leg.origin.stopPoint.estimatedPlatform = activity.trackAtLocation;
-          }
-          leg.origin.isCancelled = activity.canceled;
-          setDepartureState(activity, leg.depState);
-          if (activity.deviation.isNotEmpty) leg.serviceJourney.direction += ', ${activity.deviation.join(', ')}';
-        }
+    for (var (leg, ref) in trainLegs.zip(trainLegRefs)) {
+      var activityPair = trainActivities
+          .where((act) =>
+              act.locationSignature == ref.originLocationSignature &&
+              act.advertisedTimeAtLocation == ref.departureTime &&
+              act.isDeparture)
+          .map((originAct) {
+        var destAct = trainActivities.firstWhereOrNull((destAct) =>
+            originAct.advertisedTrainIdent == destAct.advertisedTrainIdent &&
+            destAct.locationSignature == ref.destinationLocationSignature &&
+            destAct.advertisedTimeAtLocation == ref.arrivalTime &&
+            destAct.isArrival);
+        return destAct != null ? (originAct, destAct) : null;
+      }).firstOrNull;
+      if (activityPair == null) continue;
+
+      var (originAct, destAct) = activityPair;
+
+      leg.estimatedDepartureTime = originAct.estimatedTimeAtLocation ??
+          originAct.plannedEstimatedTimeAtLocation ??
+          originAct.advertisedTimeAtLocation;
+      leg.origin.stopPoint.plannedPlatform = originAct.trackAtLocation;
+      if (originAct.timeAtLocation != null) leg.estimatedDepartureTime = null;
+      if (originAct.deviation.contains('Spårändrat')) {
+        leg.origin.stopPoint.estimatedPlatform = originAct.trackAtLocation;
       }
+      leg.origin.isCancelled = originAct.canceled;
+      setDepartureState(originAct, leg.depState);
+      leg.serviceJourney.direction += ', ${leg.serviceJourney.line.name} ${originAct.advertisedTrainIdent}';
+      if (originAct.deviation.isNotEmpty) leg.serviceJourney.direction += ', ${originAct.deviation.join(', ')}';
+      leg.trainNumber = originAct.advertisedTrainIdent;
+
+      leg.estimatedArrivalTime =
+          destAct.estimatedTimeAtLocation ?? destAct.plannedEstimatedTimeAtLocation ?? destAct.advertisedTimeAtLocation;
+      leg.destination.stopPoint.plannedPlatform = destAct.trackAtLocation;
+      if (destAct.timeAtLocation != null) leg.estimatedArrivalTime = null;
+      if (destAct.deviation.contains('Spårändrat')) {
+        leg.destination.stopPoint.estimatedPlatform = destAct.trackAtLocation;
+      }
+      leg.destination.isCancelled = destAct.canceled;
+      setDepartureState(destAct, leg.arrState);
     }
 
     for (var trainLeg in trainLegs) {

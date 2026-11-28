@@ -47,17 +47,10 @@ class _JourneyDetailsWidgetState extends State<JourneyDetailsWidget> {
           title: StreamBuilder<ServiceJourneyDetailsWithTrafficSituations>(
               stream: _streamController.stream,
               builder: (context, snapshot) {
-                var serviceJourneyDetails = snapshot.data?.serviceJourneyDetails;
-                var direction = serviceJourney.direction;
-                if (serviceJourneyDetails != null && (serviceJourney.isTrain || serviceJourney.origin != null)) {
-                  direction = serviceJourneyDetails.serviceJourneys
-                      .firstWhere((serviceJourney) => serviceJourney.gid == this.serviceJourney.gid)
-                      .direction;
-                  if (snapshot.data!.deviation.isNotEmpty) direction += ', ${snapshot.data!.deviation.join(', ')}';
-                }
+                var direction = getDirection(serviceJourney, snapshot);
                 return Row(
                   children: [
-                    lineIconFromLine(serviceJourney.line, bgColor, context, shortTrainName: false),
+                    lineIconFromLine(serviceJourney.line, bgColor, context),
                     const SizedBox(width: 12),
                     Expanded(child: highlightFirstPart(direction, overflow: TextOverflow.fade))
                   ],
@@ -146,6 +139,10 @@ String getDirection(ServiceJourney serviceJourney, AsyncSnapshot<ServiceJourneyD
         serviceJourneyDetails.serviceJourneys
             .firstWhere((journey) => journey.gid == serviceJourney.gid)
             .direction;
+    if (serviceJourneyDetails.detailsReference.trainNumber != null) {
+      direction +=
+          ', ${int.tryParse(serviceJourney.line.name) != null ? 'Tåg' : serviceJourney.line.name} ${serviceJourneyDetails.detailsReference.trainNumber}';
+    }
     if (snapshot.data!.deviation.isNotEmpty) direction += ', ${snapshot.data!.deviation.join(', ')}';
   }
   return direction;
@@ -212,13 +209,14 @@ Future<ServiceJourneyDetailsWithTrafficSituations> getJourneyDetails(
   var notes = <TS>{};
   Iterable<String> deviation = [];
 
-  if (serviceJourney.isTrain) {
+  var trainNumber = detailsReference.trainNumber;
+  if (serviceJourney.isTrain && trainNumber != null) {
     List<Set<String>?> stopNotesLowPriority = List.filled(allStops.length, null, growable: false);
     List<Set<String>?> stopNotesNormalPriority = List.filled(allStops.length, null, growable: false);
     Map<String, int> locationSignatureToStopIdx = {};
 
     var trainJourney = await Trafikverket.getTrainJourney(
-        serviceJourney.line.trainNumber!, allStops.first.plannedDepartureTime!, allStops.last.plannedArrivalTime!);
+        trainNumber, allStops.first.plannedDepartureTime!, allStops.last.plannedArrivalTime!);
     if (trainJourney == null) {
       normalTs = normalTs.followedBy([Note('Kunde inte hämta information från Trafikverket')]);
     } else {

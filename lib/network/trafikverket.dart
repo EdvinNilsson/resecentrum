@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
@@ -39,7 +40,7 @@ class Trafikverket {
 
   static Future<Iterable<TrainAnnouncement>?> getTrainJourney(int trainNumber, DateTime start, DateTime end) async {
     return await _callApi('''
-<QUERY objecttype="TrainAnnouncement" schemaversion="1.9" orderby="AdvertisedTimeAtLocation, ActivityType">
+<QUERY objecttype="TrainAnnouncement" namespace="rail.trafficinfo" schemaversion="2.0" orderby="AdvertisedTimeAtLocation, ActivityType">
     <FILTER>
         <AND>
             <EQ name="AdvertisedTrainIdent" value="$trainNumber" />
@@ -70,17 +71,18 @@ class Trafikverket {
 
   static Future<Iterable<TrainAnnouncement>?> getTrainTrips(Set<TrainLegRef> trips) async {
     return await _callApi('''
-<QUERY objecttype="TrainAnnouncement" schemaversion="1.9" orderby="AdvertisedTimeAtLocation">
+<QUERY objecttype="TrainAnnouncement" namespace="rail.trafficinfo" schemaversion="2.0" orderby="AdvertisedTimeAtLocation">
     <FILTER>
         <AND>
             <EQ name="Advertised" value="true" />
+            <NE name="TypeOfTraffic.Code" value="YNA002" />
             <OR>
                 <AND>
                     <EQ name="ActivityType" value="Avgang" />
                     <OR>
                         ${trips.map((d) => '''
                         <AND>
-                            <EQ name="AdvertisedTrainIdent" value="${d.trainNumber}" />
+                            <EQ name="LocationSignature" value="${d.originLocationSignature}" />
                             <EQ name="AdvertisedTimeAtLocation" value="${d.departureTime.toIso8601String()}" />
                         </AND>
                         ''').join()}
@@ -91,7 +93,7 @@ class Trafikverket {
                     <OR>
                         ${trips.map((d) => '''
                         <AND>
-                            <EQ name="AdvertisedTrainIdent" value="${d.trainNumber}" />
+                            <EQ name="LocationSignature" value="${d.destinationLocationSignature}" />
                             <EQ name="AdvertisedTimeAtLocation" value="${d.arrivalTime.toIso8601String()}" />
                         </AND>
                         ''').join()}
@@ -121,22 +123,22 @@ class Trafikverket {
     });
   }
 
-  static Future<Iterable<TrainAnnouncement>?> getTrainStationBoard(Iterable<Departure> departureBoard,
+  static Future<Iterable<TrainAnnouncement>?> getTrainStationBoard(
+      Iterable<Departure> departureBoard, String locationSignature,
       {bool arrival = false}) async {
     var filteredBoard = departureBoard.where((d) => d.arrival == arrival && d.isTrain);
     if (filteredBoard.isEmpty) return [];
     return await _callApi('''
-<QUERY objecttype="TrainAnnouncement" schemaversion="1.9">
+<QUERY objecttype="TrainAnnouncement" namespace="rail.trafficinfo" schemaversion="2.0">
     <FILTER>
         <AND>
             <EQ name="ActivityType" value="${arrival ? 'Ankomst' : 'Avgang'}" />
             <EQ name="Advertised" value="true" />
+            <EQ name="LocationSignature" value="$locationSignature" />
+            <NE name="TypeOfTraffic.Code" value="YNA002" />
             <OR>
                 ${filteredBoard.map((d) => '''
-                <AND>
-                    <EQ name="AdvertisedTrainIdent" value="${d.trainNumber}" />
-                    <EQ name="AdvertisedTimeAtLocation" value="${d.plannedTime.toIso8601String()}" />
-                </AND>
+                <EQ name="AdvertisedTimeAtLocation" value="${d.plannedTime.toIso8601String()}" />
                 ''').join()}
             </OR>
         </AND>
@@ -151,6 +153,8 @@ class Trafikverket {
     <INCLUDE>Deviation.Description</INCLUDE>
     <INCLUDE>PlannedEstimatedTimeAtLocation</INCLUDE>
     <INCLUDE>TimeAtLocation</INCLUDE>
+    <INCLUDE>ToLocation.LocationName</INCLUDE>
+    <INCLUDE>ViaToLocation.LocationName</INCLUDE>
 </QUERY>
 ''', (result) {
       return result.data['RESPONSE']['RESULT'].first['TrainAnnouncement']
@@ -158,17 +162,18 @@ class Trafikverket {
     });
   }
 
-  static Future<String?> getTrainStationFromLocation(LatLng position) async {
+  static Future<TrainStations?> _getAllTrainStations() async {
     return await _callApi('''
-<QUERY objecttype="TrainStation" namespace="rail.infrastructure" schemaversion="1.5" limit="1">
+<QUERY objecttype="TrainStation" namespace="rail.infrastructure" schemaversion="1.5">
     <FILTER>
-        <NEAR name="Geometry.WGS84" value="${position.longitude} ${position.latitude}" maxdistance="1000m" />
         <EQ name="Advertised" value="true" />
     </FILTER>
     <INCLUDE>LocationSignature</INCLUDE>
+    <INCLUDE>AdvertisedShortLocationName</INCLUDE>
+    <INCLUDE>Geometry.WGS84</INCLUDE>
 </QUERY>
 ''', (result) {
-      return result.data['RESPONSE']['RESULT'].first['TrainStation'].first['LocationSignature'];
+      return TrainStations(result.data['RESPONSE']['RESULT'].first['TrainStation']);
     });
   }
 
@@ -242,10 +247,11 @@ class Trafikverket {
     bool now = dateTime == null;
     dateTime ??= DateTime.now();
     return await _callApi('''
-<QUERY objecttype="TrainAnnouncement" schemaversion="1.9" orderby="AdvertisedTimeAtLocation">
+<QUERY objecttype="TrainAnnouncement" namespace="rail.trafficinfo" schemaversion="2.0" orderby="AdvertisedTimeAtLocation">
     <FILTER>
         <AND>
-        <EQ name="LocationSignature" value="$locationSignature" />
+            <EQ name="LocationSignature" value="$locationSignature" />
+            <NE name="TypeOfTraffic.Code" value="YNA002" />
             <AND>
                 <LT name="AdvertisedTimeAtLocation" value="${dateTime.toIso8601String()}" />
                 <EQ name='Advertised' value='true'/>
@@ -325,6 +331,12 @@ class TrainAnnouncement {
   late DateTime? plannedEstimatedTimeAtLocation;
   late int advertisedTrainIdent;
   late String locationSignature;
+  late String? toLocationSignature;
+  late Iterable<String> viaToLocationSignatures;
+
+  bool get isArrival => activityType == 'Ankomst';
+
+  bool get isDeparture => activityType == 'Avgang';
 
   TrainAnnouncement(dynamic data) {
     activityType = data['ActivityType'] ?? '';
@@ -341,6 +353,35 @@ class TrainAnnouncement {
     plannedEstimatedTimeAtLocation = DateTime.tryParse(data['PlannedEstimatedTimeAtLocation'] ?? '')?.toLocal();
     advertisedTrainIdent = int.tryParse(data['AdvertisedTrainIdent'] ?? '') ?? 0;
     locationSignature = data['LocationSignature'] ?? '';
+    toLocationSignature = data.containsKey('ToLocation') ? data['ToLocation'][0]['LocationName'] : null;
+    viaToLocationSignatures = data['ViaToLocation']?.map((loc) => loc['LocationName']).cast<String>() ?? [];
+  }
+
+  int matchScore(Departure departure, TrainStations trainStations) {
+    int score = -1;
+
+    var directionDetails = departure.serviceJourney.directionDetails;
+    var locationSignatures = {
+      departure.serviceJourney.direction,
+      directionDetails?.shortDirection,
+      directionDetails?.via
+    }.nonNulls.toSet().map((name) => trainStations.locationSignatureByName(name)).toSet();
+
+    if (locationSignatures.isNotEmpty) {
+      if (locationSignatures.contains(toLocationSignature)) score += 7;
+      for (var viaToLocationSignature in viaToLocationSignatures) {
+        if (locationSignatures.contains(viaToLocationSignature)) score += 3;
+      }
+    }
+
+    if (departure.serviceJourney.line.transportSubMode != TransportSubMode.vasttagen &&
+        int.tryParse(departure.serviceJourney.line.designation) == advertisedTrainIdent) {
+      score += 13;
+    }
+
+    if (departure.stopPoint.plannedPlatform == trackAtLocation) score += 1;
+
+    return score;
   }
 }
 
@@ -408,9 +449,12 @@ class TrafficImpact implements TS {
   TrafficImpact.fromStation(dynamic data, String locationSignature) {
     _setPublicMessage(data);
 
-    var operatingLevel = (data['SelectedSection'] as List?)?.firstWhereOrNull((sec) =>
-        (sec['SectionLocation'] as List?)?.any((loc) => loc['Signature'] == locationSignature) ??
-        false)?['OperatingLevel'];
+    var operatingLevel = (data['SelectedSection'] as List?)
+        ?.where(
+            (sec) => (sec['SectionLocation'] as List?)?.any((loc) => loc['Signature'] == locationSignature) ?? false)
+        .map((sec) => sec['OperatingLevel'])
+        .whereType<int>()
+        .maxOrNull;
     if (operatingLevel != null) severity = _getSeverity(operatingLevel);
   }
 
@@ -455,7 +499,7 @@ class TrafficImpact implements TS {
 
   @override
   Widget display(BuildContext context, {bool boldTitle = false, bool showAffectedStop = false}) {
-    var splitIdx = this.description.indexOf(RegExp(r':\s'));
+    var splitIdx = this.description.split('\n').first.indexOf(RegExp(r':\s'));
     var header =
         [this.header?.trim(), if (splitIdx != -1) this.description.substring(0, splitIdx).trim()].nonNulls.join(' ');
     var description = this.description.substring(splitIdx + 1).trim();
@@ -499,21 +543,93 @@ class TrafficImpact implements TS {
 }
 
 class TrainLegRef {
-  int trainNumber;
+  String originLocationSignature;
+  String destinationLocationSignature;
   DateTime departureTime;
   DateTime arrivalTime;
 
-  TrainLegRef(this.trainNumber, this.departureTime, this.arrivalTime);
+  TrainLegRef(this.originLocationSignature, this.destinationLocationSignature, this.departureTime, this.arrivalTime);
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is TrainLegRef &&
           runtimeType == other.runtimeType &&
-          trainNumber == other.trainNumber &&
+          originLocationSignature == other.originLocationSignature &&
+          destinationLocationSignature == other.destinationLocationSignature &&
           departureTime == other.departureTime &&
           arrivalTime == other.arrivalTime;
 
   @override
-  int get hashCode => trainNumber.hashCode ^ departureTime.hashCode ^ arrivalTime.hashCode;
+  int get hashCode =>
+      originLocationSignature.hashCode ^
+      destinationLocationSignature.hashCode ^
+      departureTime.hashCode ^
+      arrivalTime.hashCode;
+}
+
+class TrainStationEntry {
+  late String locationSignature;
+  late String name;
+  late LatLng position;
+
+  TrainStationEntry(Json data) {
+    locationSignature = data['LocationSignature'];
+    name = data['AdvertisedShortLocationName'];
+    String geometryString = data['Geometry']['WGS84'];
+    var splits = geometryString.substring(7, geometryString.length - 1).split(' ');
+    position = LatLng(double.parse(splits[1]), double.parse(splits[0]));
+  }
+}
+
+class TrainStations {
+  late List<TrainStationEntry> _stations;
+  final Map<String, String> _locationSignatureFromName = {};
+  static TrainStations? _trainStations;
+
+  static Future<TrainStations?> get() async {
+    _trainStations ??= await Trafikverket._getAllTrainStations();
+    return _trainStations;
+  }
+
+  TrainStations(dynamic data) {
+    _stations = data.map<TrainStationEntry>((t) => TrainStationEntry(t)).toList(growable: false);
+    for (var station in _stations) {
+      _locationSignatureFromName[station.name] = station.locationSignature;
+    }
+  }
+
+  String locationSignatureByLocation(LatLng point) => _stations.reduce((closest, current) {
+        var distToClosest = distanceBetween(closest.position, point);
+        var distToCurrent = distanceBetween(current.position, point);
+        return distToCurrent < distToClosest ? current : closest;
+      }).locationSignature;
+
+  String locationSignatureByName(String name) =>
+      _locationSignatureFromName[name] ??
+      _stations
+          .reduce((closest, current) =>
+              _levenshtein(name, closest.name) < _levenshtein(name, current.name) ? closest : current)
+          .locationSignature;
+
+  int _levenshtein(String a, String b) {
+    if (a == b) return 0;
+    if (a.isEmpty) return b.length;
+    if (b.isEmpty) return a.length;
+
+    List<int> v0 = List<int>.generate(b.length + 1, (i) => i);
+    List<int> v1 = List<int>.filled(b.length + 1, 0);
+
+    for (int i = 0; i < a.length; i++) {
+      v1[0] = i + 1;
+      for (int j = 0; j < b.length; j++) {
+        int cost = (a[i] == b[j]) ? 0 : 1;
+        v1[j + 1] = min(v1[j] + 1, min(v0[j + 1] + 1, v0[j] + cost));
+      }
+      for (int j = 0; j <= b.length; j++) {
+        v0[j] = v1[j];
+      }
+    }
+    return v1[b.length];
+  }
 }

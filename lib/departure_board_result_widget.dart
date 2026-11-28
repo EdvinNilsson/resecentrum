@@ -530,41 +530,41 @@ Future<void> getDepartureBoard(
 
 Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departureBoardOptions, StopLocation? direction,
     List<TS> notes, LatLng position, DateTime? dateTime, String stopAreaGid) async {
-  var trainDeparturesRequest = Trafikverket.getTrainStationBoard(result);
   var (_, transportSubModes) = departureBoardOptions.transportModes(includeWalk: false);
+  var trainStations = await TrainStations.get();
+  if (trainStations == null) {
+    _addTrafikverketUnreachableNote(notes);
+    return;
+  }
+  var locationSignature = trainStations.locationSignatureByLocation(result.first.stopPoint.position);
+
+  var trainDeparturesRequest = Trafikverket.getTrainStationBoard(result, locationSignature);
   var trainArrivalsRequest = departureBoardOptions.includeArrivals && direction == null
-      ? Trafikverket.getTrainStationBoard(result, arrival: true)
+      ? Trafikverket.getTrainStationBoard(result, locationSignature, arrival: true)
       : null;
+  var lateTrainsRequest = Trafikverket.getLateTrains(locationSignature, dateTime);
+
+  String? directionSignature;
+  if (direction != null) {
+    directionSignature = trainStations.locationSignatureByLocation(direction.position);
+  }
+  var trainStationMessages =
+      Trafikverket.getTrainStationMessage(locationSignature, dateTime, result.last.time, directionSignature);
 
   var trainActivities = (await trainDeparturesRequest)?.followedBy(await trainArrivalsRequest ?? []);
 
   if (trainActivities == null) {
-    notes.add(Note('Kunde inte hämta information från Trafikverket'));
+    _addTrafikverketUnreachableNote(notes);
     return;
   }
-
-  String? locationSignature = trainActivities.firstOrNull?.locationSignature;
-  if (!trainActivities.every((train) => train.locationSignature == locationSignature)) locationSignature = null;
-  locationSignature ??= await Trafikverket.getTrainStationFromLocation(position);
-  if (locationSignature == null) return;
-
-  var lateTrainsRequest = trainActivities.isNotEmpty ? Trafikverket.getLateTrains(locationSignature, dateTime) : null;
-
-  String? directionSignature;
-  if (direction != null) {
-    directionSignature = await Trafikverket.getTrainStationFromLocation(direction.position);
-  }
-
-  var trainStationMessages =
-      Trafikverket.getTrainStationMessage(locationSignature, dateTime, result.last.time, directionSignature);
 
   var lateTrains = await lateTrainsRequest;
 
   notes.addAll((await trainStationMessages ?? <TrafficImpact>[]));
 
   if (lateTrains != null && lateTrains.isNotEmpty) {
-    var lateDepartures = lateTrains.where((t) => t.activityType == 'Avgang');
-    var lateArrivals = lateTrains.where((t) => t.activityType == 'Ankomst');
+    var lateDepartures = lateTrains.where((t) => t.isDeparture);
+    var lateArrivals = lateTrains.where((t) => t.isArrival);
 
     List<TrainAnnouncement> lateTrainActivities = [];
 
@@ -595,19 +595,29 @@ Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departu
       ).suppress();
     }
 
+    Departure? Function(Departure?, Departure) bestDepartureMatchFn(TrainAnnouncement lateDeparture) {
+      Departure? bestDepartureMatch(bestMatch, current) {
+        var scoreOfCurrent = lateDeparture.matchScore(current, trainStations);
+        if (bestMatch == null && scoreOfCurrent >= 0) return current;
+        if (bestMatch == null) return null;
+        var scoreOfBestMatch = lateDeparture.matchScore(bestMatch, trainStations);
+        return scoreOfCurrent > scoreOfBestMatch ? current : bestMatch;
+      }
+
+      return bestDepartureMatch;
+    }
+
     var lateDepartureBoard = await lateDepartureBoardRequest;
     if (lateDepartureBoard != null) {
       for (TrainAnnouncement lateDeparture in lateDepartures) {
-        var missingDeparture = lateDepartureBoard.firstWhereOrNull((d) =>
-            d.isTrain &&
-            d.trainNumber == lateDeparture.advertisedTrainIdent &&
-            d.plannedTime.isAtSameMomentAs(lateDeparture.advertisedTimeAtLocation) &&
-            lateDeparture.locationSignature == locationSignature);
-        if (missingDeparture != null &&
-            !result.any((d) =>
+        var missingDeparture = lateDepartureBoard
+            .where((d) =>
                 d.isTrain &&
-                d.trainNumber == lateDeparture.advertisedTrainIdent &&
-                d.plannedTime.isAtSameMomentAs(lateDeparture.advertisedTimeAtLocation))) {
+                d.plannedTime.isAtSameMomentAs(lateDeparture.advertisedTimeAtLocation) &&
+                lateDeparture.locationSignature == locationSignature)
+            .fold<Departure?>(null, bestDepartureMatchFn(lateDeparture));
+        if (missingDeparture != null &&
+            !result.any((d) => d.serviceJourney.gid == missingDeparture.serviceJourney.gid)) {
           result.add(missingDeparture);
           lateTrainActivities.add(lateDeparture);
         }
@@ -617,13 +627,13 @@ Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departu
     var lateArrivalBoard = await lateArrivalBoardRequest;
     if (lateArrivalBoard != null) {
       for (TrainAnnouncement lateArrival in lateArrivals) {
-        var missingArrival = lateArrivalBoard.firstWhereOrNull((a) =>
-            a.isTrain &&
-            a.trainNumber == lateArrival.advertisedTrainIdent &&
-            a.plannedTime.isAtSameMomentAs(lateArrival.advertisedTimeAtLocation) &&
-            lateArrival.locationSignature == locationSignature);
-        if (missingArrival != null &&
-            !result.any((d) => d.isTrain && d.trainNumber == lateArrival.advertisedTrainIdent)) {
+        var missingArrival = lateArrivalBoard
+            .where((a) =>
+                a.isTrain &&
+                a.plannedTime.isAtSameMomentAs(lateArrival.advertisedTimeAtLocation) &&
+                lateArrival.locationSignature == locationSignature)
+            .fold<Departure?>(null, bestDepartureMatchFn(lateArrival));
+        if (missingArrival != null && !result.any((a) => a.serviceJourney.gid == missingArrival.serviceJourney.gid)) {
           result.add(missingArrival);
           lateTrainActivities.add(lateArrival);
         }
@@ -633,36 +643,64 @@ Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departu
     trainActivities = trainActivities.followedBy(lateTrainActivities);
   }
 
-  for (TrainAnnouncement activity in trainActivities) {
-    int i = result.indexWhere((d) =>
-        d.isTrain &&
-        d.trainNumber == activity.advertisedTrainIdent &&
-        d.plannedTime == activity.advertisedTimeAtLocation &&
-        d.arrival == (activity.activityType == 'Ankomst') &&
-        activity.locationSignature == locationSignature);
-    if (i == -1) continue;
-    result[i].estimatedTime = activity.timeAtLocation ??
-        activity.estimatedTimeAtLocation ??
-        activity.plannedEstimatedTimeAtLocation ??
-        activity.advertisedTimeAtLocation;
-    result[i].stopPoint.plannedPlatform = activity.trackAtLocation;
-    if (activity.deviation.contains('Spårändrat')) result[i].stopPoint.estimatedPlatform = activity.trackAtLocation;
-    result[i].isCancelled |= activity.canceled;
+  for (var group in result.indexed
+      .where((dep) => dep.$2.isTrain)
+      .groupListsBy((dep) => (dep.$2.plannedTime, dep.$2.arrival))
+      .values) {
+    final plannedTime = group.first.$2.plannedTime;
+    final arrival = group.first.$2.arrival;
 
-    if (activity.deviation.isNotEmpty) result[i].deviation = activity.deviation;
+    var activities = trainActivities
+        .where((act) => plannedTime == act.advertisedTimeAtLocation && arrival == (act.activityType == 'Ankomst'))
+        .toSet();
 
-    if (activity.timeAtLocation == null && (result[i].estimatedTime?.isBefore(DateTime.now()) ?? false)) {
-      result[i].state = DepartureState.atStation;
-    }
+    if (activities.isEmpty) continue;
 
-    setDepartureState(activity, result[i]);
+    group.sortBy<num>((dep) => activities.map((act) => act.matchScore(dep.$2, trainStations)).max * -1);
 
-    if (activity.timeAtLocation != null &&
-        activity.activityType == 'Avgang' &&
-        (result[i].estimatedTime?.isAfter(DateTime.now().subtract(const Duration(minutes: 15))) ?? false)) {
-      result[i].state = DepartureState.departed;
+    for (var (i, departure) in group) {
+      if (activities.isEmpty) break;
+      var activity = activities.reduce((bestMatch, current) =>
+          current.matchScore(departure, trainStations) > bestMatch.matchScore(departure, trainStations)
+              ? current
+              : bestMatch);
+
+      if (activity.matchScore(departure, trainStations) < 0) continue;
+
+      activities.remove(activity);
+
+      result[i].trainNumber = activity.advertisedTrainIdent;
+
+      result[i].estimatedTime = activity.timeAtLocation ??
+          activity.estimatedTimeAtLocation ??
+          activity.plannedEstimatedTimeAtLocation ??
+          activity.advertisedTimeAtLocation;
+      result[i].stopPoint.plannedPlatform = activity.trackAtLocation;
+      if (activity.deviation.contains('Spårändrat')) result[i].stopPoint.estimatedPlatform = activity.trackAtLocation;
+      result[i].isCancelled |= activity.canceled;
+
+      if (activity.deviation.isNotEmpty) result[i].deviation = activity.deviation;
+
+      if (activity.timeAtLocation == null && (result[i].estimatedTime?.isBefore(DateTime.now()) ?? false)) {
+        result[i].state = DepartureState.atStation;
+      }
+
+      setDepartureState(activity, result[i]);
+
+      if (activity.timeAtLocation != null &&
+          activity.isDeparture &&
+          (result[i].estimatedTime?.isAfter(DateTime.now().subtract(const Duration(minutes: 15))) ?? false)) {
+        result[i].state = DepartureState.departed;
+      }
+
+      result[i].deviation = ['${departure.serviceJourney.line.name} ${activity.advertisedTrainIdent}']
+          .followedBy(result[i].deviation ?? []);
     }
   }
+}
+
+void _addTrafikverketUnreachableNote(List<TS> notes) {
+  notes.add(Note('Kunde inte hämta information från Trafikverket'));
 }
 
 Widget departureBoardList(Iterable<Departure> departures, Color bgColor,

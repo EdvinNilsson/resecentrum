@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 
 import '../extensions.dart';
 import '../utils.dart';
+import 'trafikverket.dart';
 
 part 'planera_resa.g.dart';
 
@@ -389,16 +390,18 @@ void checkError(Response<dynamic> response) {
 }
 
 sealed class DetailsRef {
-  DetailsRef();
+  final int? trainNumber;
+
+  DetailsRef(this.trainNumber);
 }
 
 class DepartureDetailsRef extends DetailsRef {
   late final String detailsReference;
   late final String stopAreaGid;
 
-  DepartureDetailsRef(this.detailsReference, this.stopAreaGid, int? trainNumber);
+  DepartureDetailsRef(this.detailsReference, this.stopAreaGid, int? trainNumber) : super(trainNumber);
 
-  DepartureDetailsRef.fromDeparture(Departure departure) {
+  DepartureDetailsRef.fromDeparture(Departure departure) : super(departure.trainNumber) {
     detailsReference = departure.detailsReference;
     stopAreaGid = stopAreaFromStopPoint(departure.stopPoint.gid);
   }
@@ -408,15 +411,17 @@ class TripLegDetailsRef extends DetailsRef {
   late final String detailsReference;
   late final int tripLegIndex;
 
-  TripLegDetailsRef(Journey journey, this.tripLegIndex) {
+  TripLegDetailsRef(Journey journey, this.tripLegIndex, int? trainNumber) : super(trainNumber) {
     detailsReference = journey.detailsReference;
   }
 
-  TripLegDetailsRef.fromTripLegDetails(TripLegDetails leg, this.detailsReference) {
+  TripLegDetailsRef.fromTripLegDetails(TripLegDetails leg, this.detailsReference, int? trainNumber)
+      : super(trainNumber) {
     tripLegIndex = leg.journeyLegIndex;
   }
 
-  TripLegDetailsRef.fromDetailsReference(this.detailsReference, this.tripLegIndex);
+  TripLegDetailsRef.fromDetailsReference(this.detailsReference, this.tripLegIndex, int? trainNumber)
+      : super(trainNumber);
 }
 
 class Pagination {
@@ -443,14 +448,13 @@ class Departure with DepartureStateMixin {
 
   bool arrival;
   Iterable<String>? deviation;
+  int? trainNumber;
 
   DateTime get time => estimatedTime ?? plannedTime;
 
   int? get delay => getDelay(plannedTime, estimatedTime);
 
   bool get isTrain => serviceJourney.isTrain;
-
-  int? get trainNumber => serviceJourney.line.trainNumber;
 
   String getDirection({bool showOrigin = false}) {
     return isTrain
@@ -485,6 +489,7 @@ class ServiceJourney {
   late String direction;
   late Line line;
   List<LatLng>? serviceJourneyCoordinates;
+  DirectionDetails? directionDetails;
   List<Call>? callsOnServiceJourney;
 
   bool get isTrain => line.isTrain;
@@ -494,6 +499,7 @@ class ServiceJourney {
     origin = json['origin'];
     direction = json['direction'] ?? '';
     line = Line.fromJson(json['line']);
+    if (json.containsKey('directionDetails')) directionDetails = DirectionDetails.fromJson(json['directionDetails']);
     if (json.containsKey('serviceJourneyCoordinates')) {
       serviceJourneyCoordinates = List.from(json['serviceJourneyCoordinates'])
           .map((coord) => LatLng(coord['latitude'], coord['longitude']))
@@ -505,6 +511,42 @@ class ServiceJourney {
     if (serviceJourneyCoordinates?.isEmpty == true) {
       serviceJourneyCoordinates = callsOnServiceJourney?.map((call) => call.position).toList(growable: false) ?? [];
     }
+  }
+}
+
+class DirectionDetails {
+  late String? fullDirection;
+  late String? shortDirection;
+  late String? replaces;
+  late String? via;
+  late bool isFreeService;
+  late bool isPaidService;
+  late bool isSwimmingService;
+  late bool isDirectDestinationBus;
+  late bool isFrontEntry;
+  late bool isExtraBus;
+  late bool isExtraBoat;
+  late bool isExtraTram;
+  late bool isSchoolBus;
+  late bool isExpressBus;
+  late String? fortifiesLine;
+
+  DirectionDetails.fromJson(Json json) {
+    fullDirection	= json['fullDirection'];
+    shortDirection	= json['shortDirection'];
+    replaces	= json['replaces'];
+    via	= json['via'];
+    isFreeService	= json['isFreeService'] == true;
+    isPaidService	= json['isPaidService'] == true;
+    isSwimmingService	= json['isSwimmingService'] == true;
+    isDirectDestinationBus	= json['isDirectDestinationBus'] == true;
+    isFrontEntry	= json['isFrontEntry'] == true;
+    isExtraBus	= json['isExtraBus'] == true;
+    isExtraBoat	= json['isExtraBoat'] == true;
+    isExtraTram	= json['isExtraTram'] == true;
+    isSchoolBus	= json['isSchoolBus'] == true;
+    isExpressBus	= json['isExpressBus'] == true;
+    fortifiesLine	= json['fortifiesLine'];
   }
 }
 
@@ -520,8 +562,6 @@ class Line {
   late bool isWheelchairAccessible;
 
   bool get isTrain => transportMode == TransportMode.train;
-
-  int? get trainNumber => isTrain ? int.tryParse(designation) : null;
 
   Line.fromJson(Json json) {
     gid = json['gid'];
@@ -609,6 +649,22 @@ class ServiceJourneyDetails {
   ServiceJourneyDetails.fromTripLegDetails(TripLegDetails leg, this.detailsReference) {
     serviceJourneys = leg.serviceJourneys;
     occupancy = leg.occupancy;
+  }
+
+  Future<ServiceJourneyDetails> addTrainInfo() async {
+    var serviceJourney = serviceJourneys.first;
+    var trainNumber = detailsReference.trainNumber;
+
+    if (serviceJourney.isTrain && trainNumber != null) {
+      await Trafikverket.getTrainJourney(trainNumber, firstCall!.plannedDepartureTime!, lastCall!.plannedArrivalTime!)
+          .then((trainJourney) {
+        if (trainJourney == null) return;
+        var allStops = allCalls.toList(growable: false);
+        setTrainInfo(trainJourney, allStops, null, null, null);
+      });
+    }
+
+    return this;
   }
 
   static void cleanUpServiceJourneys(List<ServiceJourney> serviceJourneys) {
@@ -1007,6 +1063,8 @@ class TripLeg extends JourneyLeg with JourneyLegOrder {
   late int? estimatedConnectingTimeInMinutes;
   late bool isRiskOfMissingConnection;
   Occupancy? occupancy;
+
+  int? trainNumber;
 
   late bool riskOfMissingConnectionNote;
 
