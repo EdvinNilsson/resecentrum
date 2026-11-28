@@ -10,6 +10,7 @@ import 'package:rxdart/subjects.dart';
 
 import 'extensions.dart';
 import 'journey_detail_widget.dart';
+import 'location_searcher.dart';
 import 'main.dart';
 import 'map_widget.dart';
 import 'network/planera_resa.dart';
@@ -20,30 +21,34 @@ import 'options_panel.dart';
 import 'utils.dart';
 
 class DepartureBoardResultWidget extends StatefulWidget {
-  final Location _location;
-  final StopLocation? _direction;
+  final Location _initialLocation;
+  final StopLocation? _initialDirection;
   final DateTime? _initialDateTime;
   final DepartureBoardOptions _departureBoardOptions;
-  final DepartureBoardState _state = DepartureBoardState();
 
-  DepartureBoardResultWidget(this._location, this._initialDateTime, this._departureBoardOptions,
+  const DepartureBoardResultWidget(this._initialLocation, this._initialDateTime, this._departureBoardOptions,
       {StopLocation? direction, super.key})
-      : _direction = direction;
+      : _initialDirection = direction;
 
   @override
   State<DepartureBoardResultWidget> createState() => _DepartureBoardResultWidgetState();
 }
 
 class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget> with WidgetsBindingObserver {
+  late Location _location;
+  late StopLocation? _direction;
   Timer? _timer;
   DateTime? _dateTime;
   final GlobalKey<RefreshIndicatorState> _refreshKey = GlobalKey();
   ValueListenable<TickerModeData>? _tickerModeNotifier;
+  DepartureBoardState _state = DepartureBoardState();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _location = widget._initialLocation;
+    _direction = widget._initialDirection;
     _dateTime = widget._initialDateTime;
     _updateDepartureBoard();
     _initTimer(updateIntermittently: false);
@@ -99,8 +104,8 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
     if (updateIntermittently) _updateDepartureBoard(addOnlyOnce: true, ignoreError: true);
   }
 
-  final StreamController<Iterable<Departure>> _departureStreamController = StreamController.broadcast();
-  final BehaviorSubject<Iterable<TS>> _trafficSituationSubject = BehaviorSubject();
+  StreamController<Iterable<Departure>> _departureStreamController = StreamController.broadcast();
+  BehaviorSubject<Iterable<TS>> _trafficSituationSubject = BehaviorSubject();
 
   Future<void> _handleRefresh() async => _updateDepartureBoard(addOnlyOnce: true, ignoreError: true);
 
@@ -108,7 +113,50 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
   Widget build(BuildContext context) {
     return Scaffold(
         appBar: AppBar(
-            title: StreamBuilder(stream: _departureStreamController.stream, builder: (context, snapshot) => _title()),
+            title: StreamBuilder(
+                stream: _departureStreamController.stream,
+                builder: (context, snapshot) {
+                  void onTap(bool longPress) async {
+                    if (longPress && _direction != null) {
+                      setState(() {
+                        _direction = null;
+                        _state = DepartureBoardState();
+                      });
+                    } else {
+                      Location? result = await Navigator.push(
+                          context,
+                          PageRouteBuilder(
+                            pageBuilder: (_, __, ___) => longPress
+                                ? LocationSearcherWidget('Ange riktning', true, _direction)
+                                : LocationSearcherWidget('Ange hållplats', true, _location),
+                            transitionDuration: Duration.zero,
+                            reverseTransitionDuration: Duration.zero,
+                          ));
+
+                      if (result == null) return;
+
+                      setState(() {
+                        if (longPress) {
+                          _direction = result as StopLocation?;
+                        } else {
+                          _location = result;
+                        }
+                        _state = DepartureBoardState();
+                      });
+                    }
+
+                    _departureStreamController.close();
+                    _departureStreamController = StreamController.broadcast();
+
+                    _trafficSituationSubject.close();
+                    _trafficSituationSubject = BehaviorSubject();
+
+                    _updateDepartureBoard();
+                    _initTimer(updateIntermittently: false);
+                  }
+
+                  return InkWell(onTap: () => onTap(false), onLongPress: () => onTap(true), child: _title());
+                }),
             actions: <Widget>[
               PopupMenuButton(
                   onSelected: (action) {
@@ -117,17 +165,17 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
                         return _createShortcut();
                       case MenuAction.showEarlierDepartures:
                         var duration =
-                            widget._state.departureFrequency != null ? 5.0 / widget._state.departureFrequency! : 60;
+                            _state.departureFrequency != null ? 5.0 / _state.departureFrequency! : 60;
                         _dateTime = (_dateTime ?? DateTime.now()).subtract(Duration(minutes: duration.ceil()));
                         _updateDepartureBoard(addOnlyOnce: true, ignoreError: true);
                         _refreshKey.currentState?.show();
                         break;
                       case MenuAction.showMoreDepartures:
-                        if (widget._state.timeSpan != null && widget._state.timeSpan != 1439) {
-                          widget._state.timeSpan = min(widget._state.timeSpan! + 15, 1439);
+                        if (_state.timeSpan != null && _state.timeSpan != 1439) {
+                          _state.timeSpan = min(_state.timeSpan! + 15, 1439);
                         } else {
-                          widget._state.limit = (widget._state.limit ?? 20) + 20;
-                          widget._state.target = widget._state.limit;
+                          _state.limit = (_state.limit ?? 20) + 20;
+                          _state.target = _state.limit;
                         }
                         _updateDepartureBoard(addOnlyOnce: true, ignoreError: true);
                         _refreshKey.currentState?.show();
@@ -213,34 +261,34 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
   }
 
   Widget _title() {
-    var text = widget._location is CurrentLocation
+    var text = _location is CurrentLocation
         ? Row(
             children: [
               const Icon(Icons.my_location),
               const SizedBox(width: 12),
               Expanded(
                   child: Text(
-                      (widget._location as CurrentLocation).cachedLocation?.name.firstPart() ??
-                          widget._location.getName().split(', ').last.capitalize(),
+                      (_location as CurrentLocation).cachedLocation?.name.firstPart() ??
+                          _location.getName().split(', ').last.capitalize(),
                       overflow: TextOverflow.fade)),
             ],
           )
-        : Text(widget._location.name.firstPart(), overflow: TextOverflow.fade);
+        : Text(_location.name.firstPart(), overflow: TextOverflow.fade);
 
-    return widget._direction == null
+    return _direction == null
         ? text
         : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             text,
-            Text('mot ${widget._direction!.name.firstPart()}',
+            Text('mot ${_direction!.name.firstPart()}',
                 overflow: TextOverflow.fade, style: const TextStyle(fontSize: 14, color: Colors.white70))
           ]);
   }
 
   Future<void> _updateDepartureBoard({bool addOnlyOnce = false, bool ignoreError = false}) async {
     String stopAreaGid;
-    if (widget._location is CurrentLocation) {
+    if (_location is CurrentLocation) {
       try {
-        StopLocation? location = await (widget._location as CurrentLocation)
+        StopLocation? location = await (_location as CurrentLocation)
             .location(onlyStops: true, forceRefresh: true, requestPermissions: !ignoreError) as StopLocation?;
         if (location == null) throw NoLocationError();
         stopAreaGid = location.gid;
@@ -249,30 +297,30 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
         return;
       }
     } else {
-      stopAreaGid = (widget._location as StopLocation).gid;
+      stopAreaGid = (_location as StopLocation).gid;
     }
     await getDepartureBoard(_departureStreamController, stopAreaGid, _dateTime, widget._departureBoardOptions,
-        widget._direction, widget._location.position, widget._state,
+        _direction, _location.position, _state,
         addOnlyOnce: addOnlyOnce, ignoreError: ignoreError, tsSubject: _trafficSituationSubject);
   }
 
   void _createShortcut() {
     Map<String, String> params = {};
 
-    if (widget._location is CurrentLocation) {
+    if (_location is CurrentLocation) {
       params['currentLocation'] = 'true';
-    } else if (widget._location is StopLocation) {
-      params['id'] = (widget._location as StopLocation).gid;
-      params['name'] = widget._location.name;
-      params['lat'] = widget._location.position.latitude.toString();
-      params['lon'] = widget._location.position.longitude.toString();
+    } else if (_location is StopLocation) {
+      params['id'] = (_location as StopLocation).gid;
+      params['name'] = _location.name;
+      params['lat'] = _location.position.latitude.toString();
+      params['lon'] = _location.position.longitude.toString();
     }
 
-    if (widget._direction != null) {
-      params['dirId'] = widget._direction!.gid;
-      params['dirName'] = widget._direction!.name;
-      params['dirLat'] = widget._direction!.position.latitude.toString();
-      params['dirLon'] = widget._direction!.position.longitude.toString();
+    if (_direction != null) {
+      params['dirId'] = _direction!.gid;
+      params['dirName'] = _direction!.name;
+      params['dirLat'] = _direction!.position.latitude.toString();
+      params['dirLon'] = _direction!.position.longitude.toString();
     }
 
     if (widget._departureBoardOptions.includeArrivals) {
@@ -281,11 +329,11 @@ class _DepartureBoardResultWidgetState extends State<DepartureBoardResultWidget>
 
     var uri = Uri(scheme: 'resecentrum', host: 'board', queryParameters: params);
 
-    var icon = widget._location is StopLocation ? getStopIconString(widget._location as StopLocation) : 'my_location';
+    var icon = _location is StopLocation ? getStopIconString(_location as StopLocation) : 'my_location';
 
     var summary = widget._departureBoardOptions.summary;
 
-    createShortcut(context, uri.toString(), widget._location.name.firstPart(), icon, summary);
+    createShortcut(context, uri.toString(), _location.name.firstPart(), icon, summary);
   }
 }
 

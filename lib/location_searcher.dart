@@ -19,12 +19,16 @@ class LocationSearcherWidget extends StatelessWidget {
   final TextEditingController _textController = RichTextEditingController();
   final StreamController<Suggestions?> _streamController = StreamController();
 
-  LocationSearcherWidget(String currentText, this._hintText, this._onlyStops, this._initialLocation, {super.key}) {
-    if (currentText.isNotEmpty) {
-      _textController.text = currentText;
-      _textController.selection = TextSelection(baseOffset: 0, extentOffset: currentText.length);
+  LocationSearcherWidget(this._hintText, this._onlyStops, this._initialLocation, {super.key}) {
+    var name = _initialLocation is CurrentLocation
+        ? (_initialLocation as CurrentLocation).cachedLocation?.name
+        : _initialLocation?.name;
+
+    if (name != null) {
+      _textController.text = name;
+      _textController.selection = TextSelection(baseOffset: 0, extentOffset: name.length);
     }
-    _initialSuggestions(currentText);
+    _initialSuggestions(name ?? '');
   }
 
   @override
@@ -337,13 +341,8 @@ class _LocationFieldState extends State<LocationField> {
         focusNode: widget.focusNode,
         onTap: () async {
           Location? result = await Navigator.of(context, rootNavigator: true).push(PageRouteBuilder(
-            pageBuilder: (_, __, ___) => LocationSearcherWidget(
-                widget._controller._location is CurrentLocation
-                    ? (widget._controller._location as CurrentLocation).cachedLocation?.name ?? ''
-                    : widget._textController.text,
-                widget._hintText,
-                widget.onlyStops,
-                widget._controller.location),
+            pageBuilder: (_, __, ___) =>
+                LocationSearcherWidget(widget._hintText, widget.onlyStops, widget._controller.location),
             transitionDuration: Duration.zero,
             reverseTransitionDuration: Duration.zero,
           ));

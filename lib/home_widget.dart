@@ -70,8 +70,7 @@ class HomeState extends State<Home> {
                 Location? result = await Navigator.push(
                     context,
                     PageRouteBuilder(
-                      pageBuilder: (_, __, ___) =>
-                          LocationSearcherWidget(_searchedLocation?.name ?? '', 'Sök plats', false, _searchedLocation),
+                      pageBuilder: (_, __, ___) => LocationSearcherWidget('Sök plats', false, _searchedLocation),
                       transitionDuration: Duration.zero,
                       reverseTransitionDuration: Duration.zero,
                     ));
