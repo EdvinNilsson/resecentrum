@@ -3,7 +3,9 @@ import 'dart:ui';
 import 'package:intl/intl.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import 'network/planera_resa.dart';
 import 'network/traffic_situations.dart';
+import 'options_panel.dart';
 
 extension IterableExt<T> on Iterable<T> {
   T? tryElementAt(int index) => (index >= 0 && index < length) ? elementAt(index) : null;
@@ -142,4 +144,42 @@ extension LatLngBoundsExt on LatLngBounds {
 
 extension BoolExt on bool {
   bool implies(bool other) => !this || other;
+}
+
+extension ServicesGetterExt on ServicesGetter {
+  bool get tram => services[0];
+
+  bool get bus => services[1];
+
+  bool get vasttagen => services[2];
+
+  bool get otherTrains => services[3];
+
+  bool get boat => services[4];
+
+  (Set<TransportMode>?, Set<TransportSubMode>?) transportModes({bool includeWalk = true}) {
+    Set<TransportMode>? transportModes;
+    Set<TransportSubMode>? transportSubModes;
+
+    if (!services.all()) {
+      transportModes = {
+        if (tram) TransportMode.tram,
+        if (bus) TransportMode.bus,
+        if (vasttagen || otherTrains) TransportMode.train,
+        if (boat) TransportMode.ferry,
+        TransportMode.taxi,
+        if (includeWalk) TransportMode.walk
+      };
+
+      if (!vasttagen || !otherTrains) {
+        transportSubModes = {
+          if (vasttagen) TransportSubMode.vasttagen,
+          if (otherTrains) TransportSubMode.longdistancetrain,
+          if (otherTrains) TransportSubMode.regionaltrain
+        };
+      }
+    }
+
+    return (transportModes, transportSubModes);
+  }
 }

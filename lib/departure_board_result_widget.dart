@@ -350,13 +350,24 @@ Future<void> getDepartureBoard(
     bool ignoreError = false,
     BehaviorSubject? tsSubject}) async {
   try {
+    var (transportModes, transportSubModes) = departureBoardOptions.transportModes(includeWalk: false);
+
     var departuresRequest = PlaneraResa.departures(stopAreaGid,
-        startDateTime: dateTime, timeSpanInMinutes: state.timeSpan, limit: state.limit, directionGid: direction?.gid);
+        startDateTime: dateTime,
+        timeSpanInMinutes: state.timeSpan,
+        limit: state.limit,
+        directionGid: direction?.gid,
+        transportModes: transportModes,
+        transportSubModes: transportSubModes);
 
     Future<Iterable<Departure>?>? arrivalsRequest;
     if (departureBoardOptions.includeArrivals && direction == null) {
       arrivalsRequest = PlaneraResa.arrivals(stopAreaGid,
-              startDateTime: dateTime, timeSpanInMinutes: state.timeSpan, limit: state.limit)
+              startDateTime: dateTime,
+              timeSpanInMinutes: state.timeSpan,
+              limit: state.limit,
+              transportModes: transportModes,
+              transportSubModes: transportSubModes)
           .suppress();
     }
 
@@ -443,7 +454,9 @@ Future<void> getDepartureBoard(
                 startDateTime: startDateTime,
                 directionGid: direction.gid,
                 limit: state.limit ?? 20,
-                timeSpanInMinutes: state.timeSpan?.clamp(0, 720))
+                timeSpanInMinutes: state.timeSpan?.clamp(0, 720),
+                transportModes: transportModes,
+                transportSubModes: transportSubModes)
             .suppress();
 
         result = departures
@@ -502,7 +515,7 @@ Future<void> getDepartureBoard(
       }
 
       filteredTs = filteredTs?.sortTs(dateTime ?? DateTime.now());
-      tsSubject.add((filteredTs ?? []).cast<TS>().followedBy(notes));
+      if (!tsSubject.isClosed) tsSubject.add((filteredTs ?? []).cast<TS>().followedBy(notes));
     }
   } catch (error, stackTrace) {
     if (kDebugMode) {
@@ -517,6 +530,7 @@ Future<void> getDepartureBoard(
 Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departureBoardOptions, StopLocation? direction,
     List<TS> notes, LatLng position, DateTime? dateTime, String stopAreaGid) async {
   var trainDeparturesRequest = Trafikverket.getTrainStationBoard(result);
+  var (_, transportSubModes) = departureBoardOptions.transportModes(includeWalk: false);
   var trainArrivalsRequest = departureBoardOptions.includeArrivals && direction == null
       ? Trafikverket.getTrainStationBoard(result, arrival: true)
       : null;
@@ -562,6 +576,8 @@ Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departu
         timeSpanInMinutes: lateDepartures.last.advertisedTimeAtLocation
             .difference(lateDepartures.first.advertisedTimeAtLocation)
             .inMinutes,
+        transportModes: {TransportMode.train},
+        transportSubModes: transportSubModes,
       ).suppress();
     }
 
@@ -573,6 +589,8 @@ Future<void> _addTrainInfo(List<Departure> result, DepartureBoardOptions departu
         timeSpanInMinutes: lateArrivals.last.advertisedTimeAtLocation
             .difference(lateArrivals.first.advertisedTimeAtLocation)
             .inMinutes,
+        transportModes: {TransportMode.train},
+        transportSubModes: transportSubModes,
       ).suppress();
     }
 

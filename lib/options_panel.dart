@@ -15,7 +15,7 @@ abstract class BoxOption {
 abstract class TripOptions
     with ChangeMarginGetter, ServicesGetter, IncludeNearbyStopsGetter, ViaGetter, WalkDistanceGetter, OptionsSummary {}
 
-abstract class DepartureBoardOptions with IncludeArrivalGetter, OptionsSummary {}
+abstract class DepartureBoardOptions with IncludeArrivalGetter, ServicesGetter, OptionsSummary {}
 
 abstract mixin class ChangeMarginGetter {
   int? get changeMarginMinutes;
@@ -121,12 +121,18 @@ class ParamDepartureBoardOptions extends DepartureBoardOptions with DepartureBoa
 
   @override
   bool get includeArrivals => params['includeArrivals'] == 'true';
+
+  @override
+  List<bool> get services =>
+      params['service']?.split('').map((s) => s == '1').toList(growable: false) ??
+          List.filled(serviceButtons.length, true);
 }
 
 mixin DepartureBoardOptionsSummary implements DepartureBoardOptions {
   @override
   String? get summary {
     List<String> changes = [];
+    if (!services.every((s) => s)) changes.add('Färdmedelsfilter');
     if (includeArrivals) changes.add('Inkluderar ankomster');
     return changes.isNotEmpty ? changes.join(', ') : null;
   }
@@ -160,7 +166,7 @@ class _ServiceButtonsState extends State<ServiceButtons> {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) => SizedBox(
           width: constraints.maxWidth,
-          child: SegmentedButton(
+          child: SegmentedButton<int>(
             showSelectedIcon: false,
             multiSelectionEnabled: true,
             emptySelectionAllowed: true,
@@ -252,7 +258,7 @@ class Service {
 List<Service> serviceButtons = const [
   Service(Icons.tram, 'Spårvagn'),
   Service(Icons.directions_bus, 'Buss'),
-  Service(Icons.train, 'Västtåg'),
+  Service(Icons.train, 'Västtågen'),
   Service(Icons.directions_railway, 'Övriga tåg'),
   Service(Icons.directions_boat, 'Båt'),
 ];
@@ -439,6 +445,9 @@ class _DepartureBoardOptionsPanel extends _OptionsPanelState<DepartureBoardOptio
   @override
   List<Widget> children() {
     return [
+      const Text('Färdmedel'),
+      const SizedBox(height: 5),
+      ServiceButtons(widget.departureBoardOptions),
       CheckboxListTile(
         value: widget.departureBoardOptions.includeArrivals,
         onChanged: (newValue) {

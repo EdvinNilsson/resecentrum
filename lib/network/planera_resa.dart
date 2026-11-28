@@ -178,7 +178,12 @@ class PlaneraResa {
   }
 
   static Future<Iterable<Departure>> departures(String stopAreaGid,
-      {DateTime? startDateTime, int? limit, int? timeSpanInMinutes, String? directionGid}) async {
+      {DateTime? startDateTime,
+      int? limit,
+      int? timeSpanInMinutes,
+      String? directionGid,
+      Set<TransportMode>? transportModes,
+      Set<TransportSubMode>? transportSubModes}) async {
     var params = <String, dynamic>{
       'maxDeparturesPerLineAndDirection': 0,
       'limit': limit ?? 20,
@@ -187,6 +192,12 @@ class PlaneraResa {
     if (startDateTime != null) params['startDateTime'] = startDateTime.toRfc3339String();
     if (timeSpanInMinutes != null) params['timeSpanInMinutes'] = timeSpanInMinutes;
     if (directionGid != null) params['directionGid'] = directionGid;
+    if (transportModes != null) {
+      params['transportModes'] = transportModes.map((mode) => mode.name).toList(growable: false);
+    }
+    if (transportSubModes != null) {
+      params['transportSubModes'] = transportSubModes.map((mode) => mode.name).toList(growable: false);
+    }
 
     return await callApi('/stop-areas/$stopAreaGid/departures', params, (result) {
       var results = result.data['results'];
@@ -196,7 +207,11 @@ class PlaneraResa {
   }
 
   static Future<Iterable<Departure>> arrivals(String stopAreaGid,
-      {DateTime? startDateTime, int? limit, int? timeSpanInMinutes}) async {
+      {DateTime? startDateTime,
+      int? limit,
+      int? timeSpanInMinutes,
+      Set<TransportMode>? transportModes,
+      Set<TransportSubMode>? transportSubModes}) async {
     var params = <String, dynamic>{
       'maxArrivalsPerLineAndDirection': 0,
       'limit': limit ?? 20,
@@ -211,6 +226,12 @@ class PlaneraResa {
 
     if (startDateTime != null) params['startDateTime'] = startDateTime.toRfc3339String();
     if (timeSpanInMinutes != null) params['timeSpanInMinutes'] = timeSpanInMinutes;
+    if (transportModes != null) {
+      params['transportModes'] = transportModes.map((mode) => mode.name).toList(growable: false);
+    }
+    if (transportSubModes != null) {
+      params['transportSubModes'] = transportSubModes.map((mode) => mode.name).toList(growable: false);
+    }
 
     return await callApi('/stop-areas/$stopAreaGid/arrivals', params, (result) {
       var results = result.data['results'];

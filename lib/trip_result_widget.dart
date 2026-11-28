@@ -333,27 +333,7 @@ class _TripResultWidgetState extends State<TripResultWidget> {
 
     if (from == null || to == null) return Future.error(NoLocationError());
 
-    Set<TransportMode>? transportModes;
-    Set<TransportSubMode>? transportSubModes;
-
-    if (!widget._tripOptions.services.all()) {
-      transportModes = {
-        if (widget._tripOptions.services[0]) TransportMode.tram,
-        if (widget._tripOptions.services[1]) TransportMode.bus,
-        if (widget._tripOptions.services[4]) TransportMode.ferry,
-        if (widget._tripOptions.services[2] || widget._tripOptions.services[3]) TransportMode.train,
-        TransportMode.taxi,
-        TransportMode.walk
-      };
-
-      if (!widget._tripOptions.services[2] || !widget._tripOptions.services[3]) {
-        transportSubModes = {
-          if (widget._tripOptions.services[2]) TransportSubMode.vasttagen,
-          if (widget._tripOptions.services[3]) TransportSubMode.longdistancetrain,
-          if (widget._tripOptions.services[3]) TransportSubMode.regionaltrain
-        };
-      }
-    }
+    var (transportModes, transportSubModes) = widget._tripOptions.transportModes();
 
     var journeys = url != null
         ? await PlaneraResa.journeys(url: url)
