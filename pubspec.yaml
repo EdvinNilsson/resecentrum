@@ -3,7 +3,7 @@ description: Journey planner for Västtrafik
 
 publish_to: 'none'
 
-version: 2.3.5+25
+version: 2.4.0+26
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
